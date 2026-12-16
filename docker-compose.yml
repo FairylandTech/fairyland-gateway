@@ -1,0 +1,107 @@
+name: gateway
+
+services:
+  kong:
+    image: kong:3.9.5                  # 开源版,不要换成 kong/kong-gateway
+    restart: unless-stopped
+    ports:
+      - "${HTTP_PORT:-80}:8000"
+      - "${HTTPS_PORT:-443}:8443"
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /gateway/kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000 reuseport, 0.0.0.0:8443 ssl http2 reuseport
+      KONG_PORT_MAPS: "${HTTP_PORT:-80}:8000,${HTTPS_PORT:-443}:8443"
+      KONG_ADMIN_LISTEN: "${KONG_ADMIN_IP:-172.30.0.10}:8001"   # 只监听 control-net 的地址
+      KONG_ADMIN_GUI_LISTEN: "off"
+      KONG_DNS_VALID_TTL: "10"         # 后端容器重建换 IP 后,最多约 10 秒更新地址
+      KONG_HEADERS: "off"
+      KONG_ANONYMOUS_REPORTS: "off"
+      KONG_NGINX_WORKER_PROCESSES: "${KONG_WORKERS:-2}"
+    volumes:
+      - ./data/kong:/gateway/kong:ro   # 挂载目录,不能只挂载 kong.yml
+    networks:
+      gateway-net:
+      control-net:
+        ipv4_address: "${KONG_ADMIN_IP:-172.30.0.10}"
+    logging: &logging
+      driver: json-file
+      options:
+        max-size: "50m"
+        max-file: "5"
+
+  static:
+    image: nginx:stable
+    restart: unless-stopped
+    volumes:
+      - ./static:/etc/nginx/conf.d:ro
+      - ./data/sites:/gateway/sites:ro
+    networks: [control-net]
+    logging: *logging
+
+  manager:
+    build: ./manager
+    image: gateway-manager:0.1.0
+    restart: unless-stopped
+    # 与 Kong 使用相同的用户,kong.yml 才能设为只有该用户可读
+    user: "${KONG_UID:?请先运行 install.sh}:${KONG_GID:?请先运行 install.sh}"
+    ports:
+      - "127.0.0.1:${MANAGER_PORT:-8088}:8080"
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/gateway
+      DB_USER: gateway
+      DB_PASSWORD: "${DB_PASSWORD:?请先运行 install.sh}"
+      GATEWAY_ADMIN_KEY: "${GATEWAY_ADMIN_KEY:?请先运行 install.sh}"
+      GATEWAY_MASTER_KEY: "${GATEWAY_MASTER_KEY:?请先运行 install.sh}"
+      GATEWAY_ADMIN_DOMAIN: "${GATEWAY_ADMIN_DOMAIN:-}"
+      GATEWAY_ADMIN_ALLOW: "${GATEWAY_ADMIN_ALLOW:-}"
+      ACME_TERMS_AGREED: "${ACME_TERMS_AGREED:-false}"
+      ACME_DIRECTORY: "${ACME_DIRECTORY:-acme://letsencrypt.org/staging}"
+      ACME_EMAIL: "${ACME_EMAIL:-}"
+      KONG_ADMIN_URL: "http://${KONG_ADMIN_IP:-172.30.0.10}:8001"
+      CONTROL_SUBNET: "${CONTROL_SUBNET:-172.30.0.0/24}"
+    volumes:
+      - ./data/kong:/gateway/kong
+      - ./data/sites:/gateway/sites
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    networks: [control-net, db-net]
+    logging: *logging
+
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?请先运行 install.sh}"
+    volumes:
+      - pg-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "gateway", "-d", "gateway"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [db-net]
+    logging: *logging
+
+volumes:
+  pg-data:
+
+networks:
+  # 客户的后端容器加入这个网络后,可以用容器名登记为后端
+  gateway-net:
+    name: "${GATEWAY_NET:-gateway-net}"
+  control-net:
+    ipam:
+      config:
+        - subnet: "${CONTROL_SUBNET:-172.30.0.0/24}"
+          ip_range: "${CONTROL_IP_RANGE:-172.30.0.128/25}"   # 自动分配的 IP 避开 Kong 的固定 IP
+  db-net:
