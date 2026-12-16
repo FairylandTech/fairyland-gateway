@@ -26,7 +26,7 @@ POST /api/v1/sites
 }
 ```
 
-后端容器要加入 `gateway-net` 网络,才能用容器名登记。也可以填写内网 IP 或域名。
+后端容器要加入 `fairyland-gateway-net` 网络,才能用容器名登记。也可以填写内网 IP 或域名。
 
 ## 返回格式
 

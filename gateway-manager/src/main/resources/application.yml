@@ -49,8 +49,11 @@ gateway:
     max-files: 20000
     # 每个站点保留的版本数
     keep: 5
-  # 不允许登记为后端的地址:网关自己的容器和内部网段
-  reserved-hosts: kong,manager,static,postgres
+  # 不允许登记为后端的地址:网关自己的服务名、容器名和内部网段
+  reserved-hosts: >-
+    kong,manager,static,postgres,
+    ${CONTAINER_PREFIX:fairyland-gateway}-kong,${CONTAINER_PREFIX:fairyland-gateway}-manager,
+    ${CONTAINER_PREFIX:fairyland-gateway}-nginx,${CONTAINER_PREFIX:fairyland-gateway}-postgres
   control-subnet: ${CONTROL_SUBNET:172.30.0.0/24}
   reconcile-initial-delay: 5s
   reconcile-interval: 1m

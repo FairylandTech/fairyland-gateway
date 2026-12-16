@@ -39,8 +39,9 @@ supported=$(ls gateway-manager/src/main/resources/db/migration | sed -n 's/^V\([
 (( $(manifest schema_version) <= supported )) || die "备份来自更新版本的网关,请先更新本机的代码"
 echo "备份时间:$(manifest created_at),$(manifest sites) 个站点"
 
+if old_database_pending; then die "这是旧版本安装的网关,请先运行 ./deploy/install.sh 完成升级,再恢复备份"; fi
+mkdir -p data/sites data/postgres
 docker compose up -d --wait postgres >/dev/null 2>&1 || die "Postgres 启动失败,请检查 docker compose logs postgres"
-mkdir -p data/sites
 rows() { # rows <表名>,表不存在时输出 0
   if [[ $(sql gateway "select to_regclass('public.$1') is not null") == t ]]; then
     sql gateway "select count(*) from $1"
