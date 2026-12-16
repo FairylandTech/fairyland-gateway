@@ -9,6 +9,11 @@ services:
       - ./pebble.json:/test/gateway-test.json:ro
     networks: [ control-net ]
 
+  # 测试当前代码,不用已发布的镜像
+  manager:
+    image: gateway-manager:cert-test
+    pull_policy: build
+
   kong:
     networks:
       control-net:

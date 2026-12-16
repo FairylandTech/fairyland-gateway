@@ -8,11 +8,34 @@
 ./deploy/install.sh
 ```
 
-它会生成 `.env`(包括随机的密码和密钥),然后启动全部容器。可以重复执行,不会覆盖已有的 `.env` 和数据。
+它会生成 `.env`(包括随机的密码和密钥),下载 manager 镜像,然后启动全部容器。可以重复执行,不会覆盖已有的 `.env` 和数据。
 
+- manager 默认使用 `latest` 镜像。要固定版本时,把 `.env` 里的 `MANAGER_VERSION` 改成 `v0.2.0` 这样的版本号,再运行一次。
 - 80 或 443 被占用时,修改 `.env` 里的 `HTTP_PORT` 和 `HTTPS_PORT`,再运行一次。
 - 提示网段冲突(`Pool overlaps`)时,把 `.env` 里的 `CONTROL_SUBNET`、`CONTROL_IP_RANGE`、`KONG_ADMIN_IP` 三项一起改掉。
 - `.env` 里的 `GATEWAY_MASTER_KEY` 用来加密证书私钥,要另外备份,并与数据库备份分开保存。
+
+## 生产环境
+
+服务器上不需要源码,只要把 `deploy/prod` 目录复制过去,例如放到 `/opt/fairyland-gateway`。需要 Linux、Docker(带 Compose 插件)和
+`openssl`。
+
+```bash
+cd /opt/fairyland-gateway
+./start.sh /srv/gateway          # 使用 latest
+./start.sh /srv/gateway v0.2.0   # 指定版本
+```
+
+- 第一个参数是数据的根目录,必须填写,而且是绝对路径。数据库、静态文件和 Kong 的配置分别在它的 `postgres`、`sites`、`kong` 子目录里。
+- 路径和版本会写入 `start.sh` 旁边的 `.env`。更新版本或修改 `.env` 后,再运行一次同样的命令。
+- 路径与 `.env` 里的 `DATA_DIR` 不同时会拒绝启动,避免误连到空数据库。
+- `.env` 里有随机生成的密码和密钥,要另外备份。只有数据没有 `.env` 时不能启动。
+- 镜像不公开时,先运行 `docker login ghcr.io`。
+- 查看日志等操作在同一目录里执行,例如 `docker compose logs manager`。
+- `backup.sh` 和 `restore.sh` 只支持从源码目录安装的网关,不能用在这里。
+
+已经用 `./deploy/install.sh` 安装的网关改用这种方式时,把项目目录里的 `.env` 复制到 `start.sh` 旁边,数据根目录填写项目的 `data` 目录,例如
+`./start.sh /path/to/fairyland-gateway/data`。
 
 ## 检查
 
@@ -48,6 +71,15 @@ git pull
 ```
 
 只更新 manager 时网站访问不中断;Kong 的镜像或设置有变化时会短暂中断。数据表会自动升级,不能直接退回旧版本;需要退回时,用更新前的备份恢复。
+
+### 从 0.1.1 升级
+
+新版本改了容器和网络的名称,数据库从 Docker 卷 `gateway_pg-data` 移到了 `data/postgres`。按上面的步骤更新即可,`install.sh` 会自动完成迁移:
+
+- 迁移时所有容器都会停止,网站会短暂中断,数据库越大时间越长。
+- 已安装的网关继续使用原来的 `gateway-net` 网络(写在 `.env` 的 `GATEWAY_NET` 里),后端容器不用改。新安装的网关使用
+  `fairyland-gateway-net`。
+- 旧的数据库卷会保留。确认一切正常后,可以运行 `docker volume rm gateway_pg-data` 删除。
 
 ### 从 0.1.0 升级
 
@@ -133,7 +165,7 @@ cat deploy/upgrade-0.1.0.sql <(grep '^comment on ' gateway-manager/src/main/reso
 1. 旧服务器:运行 `./deploy/backup.sh`。之后不要再修改站点,否则新服务器上没有这些修改。
 2. 把代码、备份文件和旧服务器的 `.env` 复制到新服务器的同一个目录。需要时修改 `.env` 里的端口和网段。
 3. 新服务器:运行 `./deploy/restore.sh backups/gateway-….tar`。不用先运行 `install.sh`。
-4. 让后端在新服务器上可用:后端容器加入 `gateway-net`;后端地址有变化时,用 `PUT /api/v1/upstreams/{id}` 修改。
+4. 让后端在新服务器上可用:后端容器加入 `fairyland-gateway-net`;后端地址有变化时,用 `PUT /api/v1/upstreams/{id}` 修改。
 5. 修改 DNS 之前,按 `restore.sh` 最后显示的命令检查每个域名。原有证书可以直接使用,不会重新签发。
 6. 把 DNS 改到新服务器,确认访问正常后再停掉旧服务器。
 

@@ -213,7 +213,7 @@ class GatewayApiTest extends IntegrationTest {
     @ParameterizedTest
     @ValueSource(strings = {"localhost:80", "x.localhost:80", "127.0.0.1:80", "127.1:80", "2130706433:80",
             "0x7f000001:80", "0.0.0.0:80", "169.254.169.254:80", "172.30.0.10:8001", "224.0.0.1:80", "300.1.1.1:80",
-            "kong:8001", "KONG:8001", "postgres:5432", "backend", "backend:0", "backend:65536", "http://a:80",
+            "kong:8001", "KONG:8001", "postgres:5432", "fairyland-gateway-kong:8001", "fairyland-gateway-postgres:5432", "backend", "backend:0", "backend:65536", "http://a:80",
             "a..b:80", "[::1]:80"})
     void rejectsForbiddenTarget(String target) {
         assertThat(createUpstream("a", target)).hasStatus(422);

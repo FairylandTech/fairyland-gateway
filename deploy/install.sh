@@ -27,13 +27,33 @@ set_if_empty KONG_GID "$(docker run --rm --entrypoint id "$KONG_IMAGE" -g)"
 
 # Kong 启动时 kong.yml 必须存在。先放一份空配置,manager 启动后会按数据库重新下发
 # static 容器用另一个用户运行,所以 data/sites 要允许所有用户读取
-mkdir -p data/kong data/sites
+mkdir -p data/kong data/sites data/postgres
 docker run --rm --user 0 --entrypoint sh -v "$PWD/data/kong:/data" -v "$PWD/data/sites:/sites" "$KONG_IMAGE" -c '
   [ -s /data/kong.yml ] || echo "_format_version: \"3.0\"" > /data/kong.yml
   chown -R kong /data && chgrp -R "$(id -g kong)" /data && chmod 700 /data && chmod 600 /data/kong.yml
   chown kong /sites && chgrp "$(id -g kong)" /sites && chmod 755 /sites'
 
-if ! docker compose up -d --build --wait --wait-timeout 300; then
+# 先下载,失败时正在运行的网关不受影响
+docker compose pull manager ||
+  die "无法下载 manager 镜像。请检查网络和 .env 里的 MANAGER_VERSION;镜像不公开时,先运行 docker login ghcr.io"
+
+# 从 0.1.1 或更早版本升级:容器、网络和数据库的位置都变了。旧卷保留不删
+if old_database_pending; then
+  echo "从旧版本升级:停止旧容器,把数据库复制到 data/postgres……"
+  set_if_empty GATEWAY_NET gateway-net # 沿用原来的网络,已接入的后端容器不用改
+  docker compose rm --stop --force
+  for n in control-net db-net; do # 与新网络的网段相同,不删除就不能创建新网络
+    if docker network inspect "$(old_project)_$n" >/dev/null 2>&1; then docker network rm "$(old_project)_$n" >/dev/null; fi
+  done
+  # 先复制到临时目录,中途失败时可以重新运行
+  docker run --rm --user 0 --entrypoint sh -v "$(old_project)_pg-data:/old:ro" -v "$PWD/data:/data" "$KONG_IMAGE" -ec '
+    rm -rf /data/.postgres-copy
+    cp -a /old /data/.postgres-copy
+    rmdir /data/postgres
+    mv /data/.postgres-copy /data/postgres'
+fi
+
+if ! docker compose up -d --wait --wait-timeout 300; then
   docker compose ps -a
   docker compose logs --tail 40
   die "启动失败,原因见上面的日志"

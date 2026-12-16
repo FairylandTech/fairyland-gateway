@@ -20,7 +20,10 @@ sandbox_env() { # sandbox_env <目录>,其余设置由 install.sh 生成
   cat > "$1/.env" <<ENV
 COMPOSE_PROJECT_NAME=$PROJECT
 COMPOSE_FILE=docker-compose.yml:docker-compose.pebble.yml
+CONTAINER_PREFIX=$PROJECT
 GATEWAY_NET=$PROJECT-net
+CONTROL_NET=$PROJECT-control-net
+DB_NET=$PROJECT-database-net
 HTTP_PORT=18080
 HTTPS_PORT=18443
 MANAGER_PORT=18088

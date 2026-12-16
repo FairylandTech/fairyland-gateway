@@ -2,9 +2,11 @@
 
 基于 Kong 和 Java 的自托管网关。调用 API 就能绑定域名,添加反向代理或发布静态网站,HTTPS 证书自动签发和续期。
 
+每套网关独立部署在一台服务器上,只管理自己的域名和后端。多套之间没有统一入口,由 DNS 分流,一套出故障不影响其他。
+
 > [!WARNING]
-> 项目处于早期阶段,目前只通过了自动化测试(使用模拟的 Kong 和证书机构),还没有在真实环境完成验收。请先在测试服务器上运行
-`scripts/` 里的 `smoke.sh`、`cert-test.sh` 和 `migrate-test.sh`,不要直接用于生产环境。
+> 第一期功能已写完,自动化测试使用模拟的 Kong 和证书机构,还没有在真实环境完成验收。请先在测试服务器上运行
+> `scripts/` 里的[检查脚本](docs/operations.md#检查),不要直接用于生产环境。已知缺陷见 [TODO.md](TODO.md)。
 
 ## 功能
 
@@ -13,9 +15,9 @@
 - **自动 HTTPS**:通过 Let's Encrypt 为每个域名签发和续期证书,失败时自动重试。
 - **多用户**:每个人使用自己的 API Key,普通用户只能管理自己的站点,所有修改都有日志。
 - **安全变更**:Kong 不接受新配置时自动回滚,已有网站不受影响。
-- **可迁移**:一条命令备份,在新服务器恢复后不用重新签发证书。
+- **可迁移**:一条命令备份,在新服务器恢复后不用重新签发证书。目前只支持从源码目录安装的网关。
 
-还没有实现:导入已有证书、泛域名证书、限流、管理页面、多机集群。
+后续计划见[路线图](#路线图)。
 
 ## 架构
 
@@ -25,7 +27,7 @@ flowchart LR
     caller(["API 调用方"])
 
     subgraph gateway["网关(一台服务器)"]
-        kong["Kong 3.9<br/>HTTPS、路由转发"]
+        kong["Kong 3.9.5<br/>HTTPS、路由转发"]
         manager["manager(Java)<br/>API、证书、发布"]
         static["static(nginx)<br/>静态文件"]
         files[/"静态文件目录"/]
@@ -45,8 +47,24 @@ flowchart LR
     manager -.->|" 申请证书 "| le
 ```
 
-实线是访客流量,虚线是管理流量。Kong 不连接数据库,由 manager 下发完整配置。manager 或 Postgres 停机时,网站仍可访问,Kong
-也能正常重启。
+实线是访客流量,虚线是管理流量。图中省略了两条:Kong 启动时读取本地的 `kong.yml`;签发证书时,Kong 把验证请求转发给 manager。
+
+| 组件          | 职责                                        | 停机时的影响                         |
+|---------------|---------------------------------------------|--------------------------------------|
+| Kong          | 接收全部流量:HTTPS、按域名和路径转发        | 网站不可访问                         |
+| static(nginx) | 只读取静态文件,不对外开放端口               | 静态网站不可访问,反向代理正常        |
+| manager(Java) | 管理 API、生成 Kong 配置、签发证书、发布文件 | 网站正常,不能做管理操作,续期暂停     |
+| Postgres      | 保存站点、证书、用户等数据                  | 同 manager                           |
+
+Kong 运行和重启都不依赖 manager 和 Postgres。
+
+容器分布在三个网络里,后端容器与 Postgres 没有共同的网络:
+
+| 网络                     | 成员                  |
+|--------------------------|-----------------------|
+| `fairyland-gateway-net`  | Kong、你的后端容器    |
+| `fairyland-control-net`  | Kong、manager、static |
+| `fairyland-database-net` | manager、Postgres     |
 
 ## 快速开始
 
@@ -58,10 +76,16 @@ cd fairyland-gateway
 ./deploy/install.sh
 ```
 
+脚本会生成 `.env`(包括随机的密码和密钥),下载 manager 镜像并启动全部容器。镜像版本在 `.env` 的 `MANAGER_VERSION`
+里指定,默认是 `latest`。镜像不公开时,先运行 `docker login ghcr.io`。
+
+> [!IMPORTANT]
+> 请把 `.env` 另外保存。丢失其中的 `GATEWAY_MASTER_KEY` 后,数据库里的证书私钥无法解密。
+
 启动一个示例后端,再用 API 给它绑定域名:
 
 ```bash
-docker run -d --name demo --network gateway-net nginx:stable
+docker run -d --name demo --network fairyland-gateway-net nginx:stable
 
 KEY=$(sed -n 's/^GATEWAY_ADMIN_KEY=//p' .env)
 API=http://127.0.0.1:8088/api/v1
@@ -79,20 +103,93 @@ curl -H 'Host: demo.example.com' http://127.0.0.1/
 最后一条命令返回 nginx 的欢迎页,说明转发成功。换成自己的域名并解析到服务器后,按[证书](docs/operations.md#证书)一节启用自动
 HTTPS。
 
+### 不用源码部署
+
+服务器上不想放源码时,只把 `deploy/prod` 目录复制过去,再指定数据目录(绝对路径)和版本:
+
+```bash
+./start.sh /srv/gateway v0.2.0
+```
+
+不填版本时沿用 `.env` 里的设置,默认是 `latest`。更新版本时用新的版本号再运行一次。详细说明见[生产环境](docs/operations.md#生产环境)。
+
+### 从旧版本升级
+
+先备份,再按[更新](docs/operations.md#更新)一节操作。从 0.1.1 升级时会迁移数据库,网站会短暂中断;从 0.1.0 升级需要先手动执行一次升级脚本。
+
 ## 文档
 
 - [API 使用说明](docs/api.md):站点、静态文件发布、用户和权限、接口列表
-- [部署和运维](docs/operations.md):安装、更新、证书、管理域名、备份和迁移
+- [部署和运维](docs/operations.md):安装、生产环境、检查、日志、更新、证书、管理域名、备份和迁移
+- [TODO](TODO.md):已知缺陷和修复思路
+
+## 工作原理
+
+### 修改配置
+
+数据库是唯一的数据来源。每次修改都生成一份完整的 Kong 配置,整份生效或整份不生效:
+
+```mermaid
+flowchart LR
+    change(["调用 API"]) --> save["取得锁<br/>在事务里保存修改"]
+    save --> push["生成完整配置<br/>提交给 Kong"]
+    push -->|"已加载"| ok["更新 kong.yml<br/>提交事务"]
+    push -->|"校验未通过"| bad["回滚,返回 422"]
+    push -->|"没有响应"| down["回滚,返回 503"]
+```
+
+manager 启动时和每分钟都会比对 Kong 的配置与数据库,不一致时重新下发。超时但实际已生效、中途断电等情况由它恢复。
+
+### 签发证书
+
+每个域名一张证书,一个域名解析出错不会连累其他域名。
+
+1. 绑定域名后先开放 HTTP,立即可以访问。
+2. manager 在后台向 Let's Encrypt 申请(需要先[启用](docs/operations.md#证书)),Kong 把验证请求转发给 manager 应答。
+3. 签发成功后启用 HTTPS,并把 HTTP 跳转到 HTTPS。
+
+续期时间优先采用证书机构的建议(ARI),没有时在剩余三分之一有效期时续期。
+
+### 发布静态文件
+
+上传的 zip 检查后解压到新的版本目录,再把 `current` 链接切换过去。回滚就是指回旧版本,发布和回滚都不需要修改 Kong 或 nginx 的配置。
+
+### 设计取舍
+
+- **Kong 不连接数据库**:避免逐项修改时只生效一半,Postgres 停机时 Kong 也能重启。代价是每次修改都要重新加载整份配置。
+- **不用 Kong 的 ACME 插件**:不连接数据库时,它需要另外部署 Redis 等存储,也难以通过 API 返回签发状态和失败原因。
+- **静态文件由 nginx 提供**:Kong 没有这个功能。Kong 在路径前加上站点编号后转发,新增站点不用重载 nginx。
+- **固定使用开源镜像 `kong:3.9.5`**:3.10 起没有开源版,不要换成企业版镜像 `kong/kong-gateway`。开源版以后可能停止维护,所以与 Kong
+  有关的代码集中在 `infrastructure/port/kong`,需要更换时只重写这一部分。
+
+## 安全
+
+- **Kong 管理接口**:没有权限控制,所以只监听内部网络的地址,不映射到服务器。
+- **管理 API**:默认只监听服务器本机。从公网访问要设置[管理域名](docs/operations.md#管理域名),只接受 HTTPS,可以限制来源 IP。
+- **后端地址**:只能转发到管理员登记的后端,不能登记本机回环、云主机元数据和网关内部的地址。
+- **证书私钥**:用 AES-256-GCM 加密后存入数据库。`kong.yml` 含明文私钥,只有运行 Kong 和 manager 的用户可读,不包含在备份里。
+- **API Key**:完整内容只在创建时显示一次,数据库只保存哈希,可以设置过期时间或删除。
+- **上传的 zip**:拒绝 `..`、绝对路径和符号链接,以点开头的文件不对外提供。
+
+后端应读取 `X-Real-IP` 获取访客 IP。`X-Forwarded-For` 的第一个值可以由访客伪造。
 
 ## 开发
 
-需要 Java 25 和 Maven,不需要 Docker:测试使用内嵌的 Postgres,以及模拟的 Kong 和证书机构。
+manager 使用 Java 25、Spring Boot 4.2、MyBatis-Plus、Flyway 和 acme4j。
+
+开发需要 Java 25 和 Maven,不需要 Docker:测试使用内嵌的 Postgres,以及模拟的 Kong 和证书机构。
 
 ```bash
 mvn test
 ```
 
-在项目根目录执行,包含两个 Maven 模块:
+用本地代码构建镜像并替换正在运行的 manager(先用 `./deploy/install.sh` 安装过;再次运行它会换回发布的镜像):
+
+```bash
+docker compose up -d --build manager
+```
+
+以上命令都在项目根目录执行。项目包含两个 Maven 模块:
 
 ```
 gateway-common   共用的枚举、异常、工具类、返回格式和 trace id,不依赖 gateway-manager
@@ -161,7 +258,9 @@ config        配置项和 Spring 配置,并创建领域层需要配置的对象
 | 位置                                                     | 内容                                                |
 |----------------------------------------------------------|-----------------------------------------------------|
 | `deploy/`                                                | 安装、备份和恢复的脚本                              |
+| `deploy/prod/`                                           | 没有源码的服务器用的启动脚本和配置                  |
 | `scripts/`                                               | 检查部署结果的脚本                                  |
+| `.github/workflows/manager-image.yml`                    | 构建和发布 manager 镜像                             |
 | `docker-compose.yml`                                     | 容器和网络                                          |
 | `deploy/nginx/default.conf`                              | 静态文件服务的 nginx 配置                           |
 | `application/service/ConfigPublisher.java`               | 所有修改的入口:加锁、保存、下发、提交               |
@@ -171,6 +270,28 @@ config        配置项和 Spring 配置,并创建领域层需要配置的对象
 | `infrastructure/persistence/`                            | 数据对象、Mapper 和仓储实现                         |
 | `interfaces/web/security/AccessInterceptor.java`         | 普通用户的权限。新增接口默认只有管理员能访问        |
 | `gateway-manager/src/main/resources/db/migration/`       | 数据表。已发布的文件不要修改,改表结构时新增 `V2__…` |
+
+### 发布镜像
+
+GitHub Actions 构建 amd64 和 arm64 镜像,发布到 `ghcr.io/fairylandtech/fairylandfuture/fairylandfuture-gateway-manager`:
+
+| 触发条件                             | 更新的标签                |
+|--------------------------------------|---------------------------|
+| 推送到 `main`,或向 `main` 提交 PR   | `latest`                  |
+| 推送版本标签,如 `v0.2.0`、`v1.0.0-rc1` | 同名标签,同时更新 `latest` |
+
+- PR 还没合并时也会更新 `latest`,所以正式使用时应指定版本号。来自 fork 的 PR 只构建,不发布。
+- 构建镜像时不运行测试,提交前先在本地执行 `mvn test`。
+
+## 路线图
+
+| 阶段   | 内容                                                                              | 状态                 |
+|--------|-----------------------------------------------------------------------------------|----------------------|
+| 第一期 | 反向代理、静态网站、自动 HTTPS、多用户、操作日志、管理域名、备份和迁移            | 已写完,等待真实环境验收 |
+| 第二期 | 网站的限流、IP 黑白名单和接口鉴权(使用 Kong 自带的插件),管理页面                 | 未开始               |
+| 第三期 | DNS 验证、泛域名证书                                                              | 未开始               |
+
+导入已有证书也还没有实现。不打算做:多机集群、管理多套网关的中央平台、让调用方直接提交 Kong 配置。
 
 ## 许可证
 
