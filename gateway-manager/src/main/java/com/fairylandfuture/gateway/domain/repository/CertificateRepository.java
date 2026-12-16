@@ -1,0 +1,73 @@
+package com.fairylandfuture.gateway.domain.repository;
+
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.IssuedCertificate;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.RenewalCandidate;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 私钥由实现加密后保存。
+ */
+public interface CertificateRepository {
+
+    /**
+     * 全部可用的证书,按域名排序,包括已过期但还没续期成功的。
+     */
+    List<IssuedCertificate> findAll();
+
+    Optional<CertificateStatus> findStatus(String domain);
+
+    /**
+     * 站点每个域名的证书状态。站点不存在时为空列表。
+     */
+    List<CertificateStatus> findStatuses(long siteId);
+
+    /**
+     * 为新绑定的域名建立记录,随后会被 {@link #findDue} 选中。adminDomain 可以为 null。
+     */
+    void createMissing(String adminDomain);
+
+    /**
+     * 删除以前的管理域名的证书。adminDomain 为 null 表示已取消。
+     */
+    void removeFormerAdminDomains(String adminDomain);
+
+    /**
+     * 需要签发或续期的域名。更换证书机构(如从测试环境换到正式环境)后,旧证书立即重新签发。
+     */
+    List<String> findDue(String directory);
+
+    /**
+     * 由指定证书机构签发的当前证书。
+     */
+    Optional<String> findChain(String domain, String directory);
+
+    /**
+     * 申请前先推迟下次时间。即使进程在申请途中反复崩溃,也不会连续请求证书机构。
+     */
+    void markAttempt(String domain, Instant nextAttempt);
+
+    void saveIssued(IssuedCertificate certificate, String directory, Instant expiresAt, Instant renewAt);
+
+    /**
+     * 连续失败的次数。
+     */
+    int countFailures(String domain);
+
+    void saveFailure(String domain, String error, Instant nextAttempt);
+
+    /**
+     * 让失败的证书立即重试,返回受影响的数量。最近尝试过的不处理,避免超出证书机构的频率限制。
+     */
+    int retryFailed(List<String> domains, Instant lastAttemptBefore);
+
+    List<RenewalCandidate> findRenewalCandidates(String directory, Instant checkedBefore);
+
+    /**
+     * renewAt 为 null 时保持原来的续期时间。
+     */
+    void saveRenewalCheck(String domain, Instant renewAt);
+}

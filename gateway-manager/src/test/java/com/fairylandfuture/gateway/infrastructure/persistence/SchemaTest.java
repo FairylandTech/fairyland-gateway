@@ -1,0 +1,93 @@
+package com.fairylandfuture.gateway.infrastructure.persistence;
+
+import com.baomidou.mybatisplus.core.metadata.TableFieldInfo;
+import com.baomidou.mybatisplus.core.metadata.TableInfo;
+import com.baomidou.mybatisplus.core.metadata.TableInfoHelper;
+import com.fairylandfuture.gateway.IntegrationTest;
+import com.fairylandfuture.gateway.domain.repository.ReleaseRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpMethod;
+
+import java.time.OffsetDateTime;
+import java.util.List;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+class SchemaTest extends IntegrationTest {
+
+    private static final String TABLES = """
+            from pg_class t where t.relnamespace = 'public'::regnamespace and t.relkind = 'r'
+            and t.relname <> 'flyway_schema_history'""";
+
+    @Autowired
+    private ReleaseRepository releases;
+
+    @Test
+    void dataObjectsMatchTables() {
+        List<TableInfo> mapped = TableInfoHelper.getTableInfos();
+        assertThat(mapped).extracting(TableInfo::getTableName).containsExactlyInAnyOrderElementsOf(
+                jdbc.sql("select t.relname " + TABLES).query(String.class).list());
+        for (TableInfo table : mapped) {
+            assertThat(Stream.concat(Stream.of(table.getKeyColumn()),
+                    table.getFieldList().stream().map(TableFieldInfo::getColumn)))
+                    .as(table.getTableName()).containsExactlyInAnyOrderElementsOf(
+                            jdbc.sql("""
+                                    select column_name from information_schema.columns
+                                    where table_schema = 'public' and table_name = ?""")
+                                    .param(table.getTableName()).query(String.class).list());
+        }
+    }
+
+    @Test
+    void everyTableHasCommonColumns() {
+        assertThat(jdbc.sql("select t.relname " + TABLES + """
+                 and (select count(*) from pg_attribute a where a.attrelid = t.oid
+                      and a.attname in ('id', 'enabled', 'created_at', 'updated_at')) <> 4""")
+                .query(String.class).list()).isEmpty();
+    }
+
+    @Test
+    void everyTableAndColumnHasComment() {
+        assertThat(jdbc.sql("select t.relname " + TABLES + " and obj_description(t.oid, 'pg_class') is null")
+                .query(String.class).list()).isEmpty();
+        assertThat(jdbc.sql("""
+                select a.attrelid::regclass || '.' || a.attname from pg_attribute a
+                where a.attnum > 0 and not a.attisdropped and col_description(a.attrelid, a.attnum) is null
+                  and a.attrelid in (select t.oid\s""" + TABLES + ")")
+                .query(String.class).list()).isEmpty();
+    }
+
+    @Test
+    void updatedAtChangesWhenRowIsModified() {
+        createUpstream("a", "a:80");
+        call(HttpMethod.POST, "/api/v1/users", "{\"name\":\"t\",\"role\":\"USER\"}");
+        OffsetDateTime upstream = updatedAt("upstreams", "a");
+        OffsetDateTime user = updatedAt("users", "t");
+
+        assertThat(call(HttpMethod.PUT, "/api/v1/upstreams/1", upstream("a", "b:80"))).hasStatusOk();
+        long id = jdbc.sql("select id from users where name = 't'").query(Long.class).single();
+        assertThat(call(HttpMethod.PUT, "/api/v1/users/" + id, "{\"role\":\"USER\",\"enabled\":false}")).hasStatusOk();
+
+        assertThat(updatedAt("upstreams", "a")).isAfter(upstream);
+        assertThat(updatedAt("users", "t")).isAfter(user);
+    }
+
+    @Test
+    void updatedAtStaysWhenReleaseIsSwitched() {
+        createUpstream("a", "a:80");
+        createSite("a.example.com", "/", "a");
+        OffsetDateTime site = updatedAt("sites", "测试站点");
+
+        releases.setCurrent(1, 2);
+
+        assertThat(releases.findCurrent(1)).contains(2);
+        assertThat(updatedAt("sites", "测试站点")).isEqualTo(site);
+    }
+
+    private OffsetDateTime updatedAt(String table, String name) {
+        return jdbc.sql("select updated_at from " + table + " where name = ?").param(name)
+                .query(OffsetDateTime.class).single();
+    }
+}

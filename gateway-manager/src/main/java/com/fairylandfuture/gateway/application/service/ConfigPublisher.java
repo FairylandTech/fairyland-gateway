@@ -1,0 +1,79 @@
+package com.fairylandfuture.gateway.application.service;
+
+import com.fairylandfuture.gateway.application.contract.result.ProxyStatus;
+import com.fairylandfuture.gateway.common.exception.ProxyUnavailableException;
+import com.fairylandfuture.gateway.common.support.Elapsed;
+import com.fairylandfuture.gateway.domain.model.proxy.valueobject.ProxyConfiguration;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
+import com.fairylandfuture.gateway.domain.port.ChangeLock;
+import com.fairylandfuture.gateway.domain.port.ProxyServer;
+import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
+import com.fairylandfuture.gateway.domain.repository.SiteRepository;
+import com.fairylandfuture.gateway.domain.repository.UpstreamRepository;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.util.function.Supplier;
+
+/**
+ * 保证数据库、Kong 和 kong.yml 三者一致。数据库是唯一的数据来源。
+ */
+@Slf4j
+@Service
+@RequiredArgsConstructor
+public class ConfigPublisher {
+
+    private final TransactionTemplate transaction;
+    private final ChangeLock lock;
+    private final UpstreamRepository upstreams;
+    private final SiteRepository sites;
+    private final CertificateRepository certificates;
+    private final AdminHost adminDomain;
+    private final ProxyServer proxy;
+
+    /**
+     * 执行一次修改并让它在 Kong 生效。所有影响 Kong 配置的修改都要经过这里。
+     * 修改失败或 Kong 不接受时,数据库回滚并抛出异常。
+     */
+    public <T> T change(Supplier<T> change) {
+        long start = System.nanoTime();
+        return transaction.execute(status -> {
+            lock.acquire();
+            long locked = System.nanoTime();
+            T result = change.get();
+            proxy.apply(snapshot());
+            log.info("配置已下发,等待其他修改 {} ms,处理 {} ms",
+                    Elapsed.millisBetween(start, locked), Elapsed.millisSince(locked));
+            return result;
+        });
+    }
+
+    /**
+     * 处理超时但实际已生效、提交前断电、Kong 被重启等情况。
+     */
+    public void reconcile() {
+        try {
+            transaction.executeWithoutResult(status -> {
+                lock.acquire();
+                proxy.reconcile(snapshot());
+            });
+        } catch (ProxyUnavailableException e) {
+            log.warn("无法连接 Kong,稍后重试:{}", e.getMessage());
+        }
+    }
+
+    public ProxyStatus status() {
+        try {
+            return new ProxyStatus(true, proxy.isInSync(snapshot()));
+        } catch (ProxyUnavailableException e) {
+            log.warn("查询状态时无法连接 Kong:{}", e.getMessage());
+            return new ProxyStatus(false, false);
+        }
+    }
+
+    private ProxyConfiguration snapshot() {
+        return new ProxyConfiguration(upstreams.findAll(), sites.findAll(), certificates.findAll(), adminDomain);
+    }
+}

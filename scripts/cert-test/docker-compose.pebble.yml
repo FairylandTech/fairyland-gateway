@@ -1,0 +1,16 @@
+# 证书测试用:叠加在 docker-compose.yml 上。Pebble 是 Let's Encrypt 官方的测试证书机构。
+services:
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:2.10.3
+    command: [ "-config", "/test/gateway-test.json", "-strict" ]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+    volumes:
+      - ./pebble.json:/test/gateway-test.json:ro
+    networks: [ control-net ]
+
+  kong:
+    networks:
+      control-net:
+        # 让 Pebble 把测试域名解析到 Kong
+        aliases: [ cert-test.example, admin.cert-test.example ]
