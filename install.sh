@@ -43,4 +43,4 @@ docker compose exec -T static nginx -s reload </dev/null
 docker compose ps
 echo
 echo "安装完成。管理员 API Key 在 .env 的 GATEWAY_ADMIN_KEY,运行 ./smoke.sh 可以检查完整流程。"
-grep -q '^ACME_TERMS_AGREED=true' .env || echo "证书签发还没有启用,启用方法见 README.md 的“证书”一节。"
+grep -q '^ACME_TERMS_AGREED=true' .env || echo "证书签发还没有启用,启用方法见 docs/operations.md 的“证书”一节。"

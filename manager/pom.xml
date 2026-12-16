@@ -14,6 +14,14 @@
     <groupId>com.gateway</groupId>
     <artifactId>gateway-manager</artifactId>
     <version>0.1.0</version>
+    <name>Fairyland Gateway Manager</name>
+    <url>https://github.com/FairylandTech/fairyland-gateway</url>
+    <licenses>
+        <license>
+            <name>Apache License, Version 2.0</name>
+            <url>https://www.apache.org/licenses/LICENSE-2.0</url>
+        </license>
+    </licenses>
 
     <properties>
         <java.version>25</java.version>
