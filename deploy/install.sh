@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# 安装或更新网关。可以重复执行,不会覆盖已有的 .env 和数据。
+set -euo pipefail
+cd "$(dirname "$0")/.." # 项目根目录
+
+. ./deploy/lib.sh
+require openssl
+
+# set_if_empty <名称> <值>:.env 里没有或为空时才写入
+set_if_empty() {
+  grep -q "^$1=." .env && return
+  (
+    umask 077
+    awk -F= -v k="$1" -v v="$2" '$1 == k { print k "=" v; done = 1; next } { print }
+      END { if (!done) print k "=" v }' .env > .env.tmp
+  )
+  mv .env.tmp .env
+  echo "已在 .env 中设置 $1"
+}
+
+[[ -f .env ]] || ( umask 077; cat .env.example > .env )
+set_if_empty GATEWAY_ADMIN_KEY "$(openssl rand -hex 32)"
+set_if_empty GATEWAY_MASTER_KEY "$(openssl rand -hex 32)"
+set_if_empty DB_PASSWORD "$(openssl rand -hex 24)"
+set_if_empty KONG_UID "$(docker run --rm --entrypoint id "$KONG_IMAGE" -u)"
+set_if_empty KONG_GID "$(docker run --rm --entrypoint id "$KONG_IMAGE" -g)"
+
+# Kong 启动时 kong.yml 必须存在。先放一份空配置,manager 启动后会按数据库重新下发
+# static 容器用另一个用户运行,所以 data/sites 要允许所有用户读取
+mkdir -p data/kong data/sites
+docker run --rm --user 0 --entrypoint sh -v "$PWD/data/kong:/data" -v "$PWD/data/sites:/sites" "$KONG_IMAGE" -c '
+  [ -s /data/kong.yml ] || echo "_format_version: \"3.0\"" > /data/kong.yml
+  chown -R kong /data && chgrp -R "$(id -g kong)" /data && chmod 700 /data && chmod 600 /data/kong.yml
+  chown kong /sites && chgrp "$(id -g kong)" /sites && chmod 755 /sites'
+
+if ! docker compose up -d --build --wait --wait-timeout 300; then
+  docker compose ps -a
+  docker compose logs --tail 40
+  die "启动失败,原因见上面的日志"
+fi
+docker compose exec -T static nginx -t </dev/null || die "deploy/nginx/default.conf 有错误"
+docker compose exec -T static nginx -s reload </dev/null
+docker compose ps
+echo
+echo "安装完成。管理员 API Key 在 .env 的 GATEWAY_ADMIN_KEY,运行 ./scripts/smoke.sh 可以检查完整流程。"
+grep -q '^ACME_TERMS_AGREED=true' .env || echo "证书签发还没有启用,启用方法见 docs/operations.md 的“证书”一节。"

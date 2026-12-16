@@ -1,0 +1,34 @@
+package com.fairylandfuture.gateway.infrastructure.persistence.dataobject.site;
+
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.baomidou.mybatisplus.annotation.TableName;
+import com.fairylandfuture.gateway.common.enums.SiteRuleType;
+import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.BaseDO;
+import lombok.Getter;
+import lombok.Setter;
+
+/**
+ * 站点规则表,(site_id, position) 不重复。upstreamName 来自关联查询。
+ */
+@Getter
+@Setter
+@TableName("site_rules")
+public class SiteRuleDO extends BaseDO {
+
+    @TableField("site_id")
+    private Long siteId;
+    @TableField("position")
+    private Integer position;
+    @TableField("path")
+    private String path;
+    @TableField("type")
+    private SiteRuleType type;
+    @TableField("upstream_id")
+    private Long upstreamId;
+    @TableField(exist = false)
+    private String upstreamName;
+    @TableField("websocket")
+    private Boolean websocket;
+    @TableField("spa_fallback")
+    private Boolean spaFallback;
+}

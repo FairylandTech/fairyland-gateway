@@ -34,25 +34,27 @@ services:
     image: nginx:stable
     restart: unless-stopped
     volumes:
-      - ./static:/etc/nginx/conf.d:ro
+      - ./deploy/nginx:/etc/nginx/conf.d:ro
       - ./data/sites:/gateway/sites:ro
-    networks: [control-net]
+    networks: [ control-net ]
     logging: *logging
 
   manager:
-    build: ./manager
-    image: gateway-manager:0.1.0
+    build:
+      context: .
+      dockerfile: gateway-manager/Dockerfile
+    image: gateway-manager:0.1.1
     restart: unless-stopped
     # 与 Kong 使用相同的用户,kong.yml 才能设为只有该用户可读
-    user: "${KONG_UID:?请先运行 install.sh}:${KONG_GID:?请先运行 install.sh}"
+    user: "${KONG_UID:?请先运行 deploy/install.sh}:${KONG_GID:?请先运行 deploy/install.sh}"
     ports:
       - "127.0.0.1:${MANAGER_PORT:-8088}:8080"
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/gateway
       DB_USER: gateway
-      DB_PASSWORD: "${DB_PASSWORD:?请先运行 install.sh}"
-      GATEWAY_ADMIN_KEY: "${GATEWAY_ADMIN_KEY:?请先运行 install.sh}"
-      GATEWAY_MASTER_KEY: "${GATEWAY_MASTER_KEY:?请先运行 install.sh}"
+      DB_PASSWORD: "${DB_PASSWORD:?请先运行 deploy/install.sh}"
+      GATEWAY_ADMIN_KEY: "${GATEWAY_ADMIN_KEY:?请先运行 deploy/install.sh}"
+      GATEWAY_MASTER_KEY: "${GATEWAY_MASTER_KEY:?请先运行 deploy/install.sh}"
       GATEWAY_ADMIN_DOMAIN: "${GATEWAY_ADMIN_DOMAIN:-}"
       GATEWAY_ADMIN_ALLOW: "${GATEWAY_ADMIN_ALLOW:-}"
       ACME_TERMS_AGREED: "${ACME_TERMS_AGREED:-false}"
@@ -67,12 +69,12 @@ services:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'"]
+      test: [ "CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /healthz HTTP/1.0\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q ' 200'" ]
       interval: 10s
       timeout: 5s
       retries: 5
       start_period: 60s
-    networks: [control-net, db-net]
+    networks: [ control-net, db-net ]
     logging: *logging
 
   postgres:
@@ -81,15 +83,15 @@ services:
     environment:
       POSTGRES_DB: gateway
       POSTGRES_USER: gateway
-      POSTGRES_PASSWORD: "${DB_PASSWORD:?请先运行 install.sh}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?请先运行 deploy/install.sh}"
     volumes:
       - pg-data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "gateway", "-d", "gateway"]
+      test: [ "CMD", "pg_isready", "-U", "gateway", "-d", "gateway" ]
       interval: 5s
       timeout: 5s
       retries: 10
-    networks: [db-net]
+    networks: [ db-net ]
     logging: *logging
 
 volumes:

@@ -1,0 +1,287 @@
+-- 每个表都有 id、enabled、created_at、updated_at。
+-- enabled 表示启用或停用,不表示删除:停用的数据保留,可以随时恢复。目前只有 users 的 enabled 生效,其他表预留。
+
+create table users
+(
+    id         bigint generated always as identity primary key,
+    name       text        not null unique,
+    role       text        not null check (role in ('ADMIN', 'USER')),
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+comment on table users is '用户';
+comment on column users.id is '主键 ID';
+comment on column users.name is '用户名,不能重复';
+comment on column users.role is '角色:ADMIN 管理员,USER 普通用户';
+comment on column users.enabled is '是否启用:true 启用,false 停用。停用后该用户的全部密钥立即失效,他的站点继续运行';
+comment on column users.created_at is '创建时间';
+comment on column users.updated_at is '更新时间';
+
+-- 内置管理员,id 固定为 1,使用 .env 里的 GATEWAY_ADMIN_KEY
+insert into users (name, role)
+values ('admin', 'ADMIN');
+
+create table api_keys
+(
+    id           bigint generated always as identity primary key,
+    user_id      bigint      not null references users (id) on delete cascade,
+    name         text        not null,
+    prefix       text        not null,
+    hash         bytea       not null unique,
+    expires_at   timestamptz,
+    last_used_at timestamptz,
+    enabled      boolean     not null default true,
+    created_at   timestamptz not null default now(),
+    updated_at   timestamptz not null default now()
+);
+create index on api_keys (user_id);
+comment on table api_keys is '用户的 API 密钥';
+comment on column api_keys.id is '主键 ID';
+comment on column api_keys.user_id is '所属用户 ID,删除用户时一起删除';
+comment on column api_keys.name is '密钥名称,用于区分用途';
+comment on column api_keys.prefix is '密钥的开头部分,用于辨认';
+comment on column api_keys.hash is '密钥的哈希值,用于验证。完整的密钥不保存';
+comment on column api_keys.expires_at is '过期时间,为空时永不过期';
+comment on column api_keys.last_used_at is '最近一次使用的时间,每分钟最多更新一次,没有使用过时为空';
+comment on column api_keys.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column api_keys.created_at is '创建时间';
+comment on column api_keys.updated_at is '更新时间,只更新 last_used_at 时不变';
+
+create table upstreams
+(
+    id         bigint generated always as identity primary key,
+    name       text        not null unique,
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+comment on table upstreams is '后端,站点的 PROXY 规则把请求转发到这里';
+comment on column upstreams.id is '主键 ID';
+comment on column upstreams.name is '后端名称,不能重复';
+comment on column upstreams.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column upstreams.created_at is '创建时间';
+comment on column upstreams.updated_at is '更新时间';
+
+create table upstream_targets
+(
+    id          bigint generated always as identity primary key,
+    upstream_id bigint      not null references upstreams (id) on delete cascade,
+    position    int         not null,
+    host        text        not null,
+    port        int         not null check (port between 1 and 65535),
+    enabled     boolean     not null default true,
+    created_at  timestamptz not null default now(),
+    updated_at  timestamptz not null default now(),
+    unique (upstream_id, position)
+);
+comment on table upstream_targets is '后端的地址,一个后端可以有多个。修改后端时全部删除并重新添加';
+comment on column upstream_targets.id is '主键 ID';
+comment on column upstream_targets.upstream_id is '所属后端 ID,删除后端时一起删除';
+comment on column upstream_targets.position is '在后端中的顺序,从 0 开始';
+comment on column upstream_targets.host is '主机名或 IP';
+comment on column upstream_targets.port is '端口,1 到 65535';
+comment on column upstream_targets.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column upstream_targets.created_at is '创建时间';
+comment on column upstream_targets.updated_at is '更新时间';
+
+create table sites
+(
+    id              bigint generated always as identity primary key,
+    name            text        not null,
+    owner_id        bigint      not null references users (id),
+    force_https     boolean     not null,
+    current_release int,
+    enabled         boolean     not null default true,
+    created_at      timestamptz not null default now(),
+    updated_at      timestamptz not null default now()
+);
+create index on sites (owner_id);
+comment on table sites is '站点';
+comment on column sites.id is '主键 ID';
+comment on column sites.name is '站点名称';
+comment on column sites.owner_id is '所有者的用户 ID,名下有站点的用户不能删除';
+comment on column sites.force_https is '有证书时是否把 HTTP 跳转到 HTTPS';
+comment on column sites.current_release is '正在使用的发布版本号,没有发布过时为空';
+comment on column sites.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column sites.created_at is '创建时间';
+comment on column sites.updated_at is '更新时间,只切换发布版本时不变';
+
+create table site_domains
+(
+    id         bigint generated always as identity primary key,
+    domain     text        not null unique,
+    site_id    bigint      not null references sites (id) on delete cascade,
+    position   int         not null,
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+create index on site_domains (site_id);
+comment on table site_domains is '站点的域名';
+comment on column site_domains.id is '主键 ID';
+comment on column site_domains.domain is '域名,统一存小写的 punycode。不能重复,保证一个域名只属于一个站点';
+comment on column site_domains.site_id is '所属站点 ID,删除站点时一起删除';
+comment on column site_domains.position is '在站点中的顺序,从 0 开始';
+comment on column site_domains.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column site_domains.created_at is '创建时间';
+comment on column site_domains.updated_at is '更新时间';
+
+create table site_rules
+(
+    id           bigint generated always as identity primary key,
+    site_id      bigint      not null references sites (id) on delete cascade,
+    position     int         not null,
+    path         text        not null,
+    type         text        not null,
+    upstream_id  bigint references upstreams (id),
+    websocket    boolean     not null,
+    spa_fallback boolean     not null,
+    enabled      boolean     not null default true,
+    created_at   timestamptz not null default now(),
+    updated_at   timestamptz not null default now(),
+    unique (site_id, position),
+    unique (site_id, path),
+    constraint site_rules_type_check check (
+        case type
+            when 'PROXY' then upstream_id is not null and not spa_fallback
+            when 'STATIC' then upstream_id is null and not websocket
+            else false
+            end)
+);
+create index on site_rules (upstream_id);
+comment on table site_rules is '站点的路径规则。修改站点时全部删除并重新添加';
+comment on column site_rules.id is '主键 ID';
+comment on column site_rules.site_id is '所属站点 ID,删除站点时一起删除';
+comment on column site_rules.position is '在站点中的顺序,从 0 开始';
+comment on column site_rules.path is '匹配的路径,同一站点内不能重复';
+comment on column site_rules.type is '规则类型:PROXY 转发到后端,STATIC 静态文件';
+comment on column site_rules.upstream_id is '转发到的后端 ID,只用于 PROXY,STATIC 时为空';
+comment on column site_rules.websocket is '是否支持 WebSocket,只用于 PROXY,STATIC 时为 false';
+comment on column site_rules.spa_fallback is '找不到文件时是否返回首页(单页应用),只用于 STATIC,PROXY 时为 false';
+comment on column site_rules.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column site_rules.created_at is '创建时间';
+comment on column site_rules.updated_at is '更新时间';
+
+create table releases
+(
+    id         bigint generated always as identity primary key,
+    site_id    bigint      not null references sites (id) on delete cascade,
+    number     int         not null,
+    size       bigint      not null,
+    file_count int         not null,
+    sha256     text        not null,
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (site_id, number)
+);
+comment on table releases is '站点静态文件的发布版本';
+comment on column releases.id is '主键 ID';
+comment on column releases.site_id is '所属站点 ID,删除站点时一起删除';
+comment on column releases.number is '版本号,同一站点内不能重复';
+comment on column releases.size is '文件总大小,单位字节';
+comment on column releases.file_count is '文件数量';
+comment on column releases.sha256 is '上传的压缩包的 SHA-256 校验值';
+comment on column releases.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用。正在使用的版本见 sites.current_release';
+comment on column releases.created_at is '创建时间';
+comment on column releases.updated_at is '更新时间';
+
+create table certificates
+(
+    id                 bigint generated always as identity primary key,
+    domain             text        not null unique,
+    site_domain        text references site_domains (domain) on delete cascade,
+    directory          text,
+    chain              text,
+    private_key        bytea,
+    expires_at         timestamptz,
+    failures           int         not null default 0,
+    last_error         text,
+    last_attempt_at    timestamptz,
+    next_attempt_at    timestamptz not null default now(),
+    renewal_checked_at timestamptz,
+    enabled            boolean     not null default true,
+    created_at         timestamptz not null default now(),
+    updated_at         timestamptz not null default now(),
+    check (num_nulls(directory, chain, private_key, expires_at) in (0, 4)),
+    check (site_domain = domain)
+);
+create index on certificates (site_domain);
+comment on table certificates is '域名的证书,每个域名一张。directory、chain、private_key、expires_at 在第一次签发成功后才有值,续期失败时保留旧证书';
+comment on column certificates.id is '主键 ID';
+comment on column certificates.domain is '证书的域名,不能重复';
+comment on column certificates.site_domain is '站点的域名,与 domain 相同,管理域名为空。删除站点的域名时,一起删除它的证书';
+comment on column certificates.directory is '签发证书的 ACME 地址';
+comment on column certificates.chain is '证书链,PEM 格式';
+comment on column certificates.private_key is '证书私钥,用 GATEWAY_MASTER_KEY 加密';
+comment on column certificates.expires_at is '证书的过期时间';
+comment on column certificates.failures is '连续失败的次数,签发成功后清零';
+comment on column certificates.last_error is '最近一次失败的原因,签发成功后清空';
+comment on column certificates.last_attempt_at is '最近一次申请的时间,没有申请过时为空';
+comment on column certificates.next_attempt_at is '下次申请的时间。有证书且没有失败时,是计划续期的时间';
+comment on column certificates.renewal_checked_at is '最近一次向证书机构查询建议续期时间的时间,签发成功时也会更新';
+comment on column certificates.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column certificates.created_at is '创建时间';
+comment on column certificates.updated_at is '更新时间';
+
+create table acme_accounts
+(
+    id          bigint generated always as identity primary key,
+    directory   text        not null unique,
+    account_url text        not null,
+    private_key bytea       not null,
+    enabled     boolean     not null default true,
+    created_at  timestamptz not null default now(),
+    updated_at  timestamptz not null default now()
+);
+comment on table acme_accounts is '证书机构的账号,每个 ACME 地址(测试、正式)各有一个';
+comment on column acme_accounts.id is '主键 ID';
+comment on column acme_accounts.directory is 'ACME 地址,不能重复';
+comment on column acme_accounts.account_url is '证书机构返回的账号地址';
+comment on column acme_accounts.private_key is '账号私钥,用 GATEWAY_MASTER_KEY 加密';
+comment on column acme_accounts.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column acme_accounts.created_at is '创建时间';
+comment on column acme_accounts.updated_at is '更新时间';
+
+create table acme_challenges
+(
+    id                bigint generated always as identity primary key,
+    token             text        not null unique,
+    key_authorization text        not null,
+    enabled           boolean     not null default true,
+    created_at        timestamptz not null default now(),
+    updated_at        timestamptz not null default now()
+);
+comment on table acme_challenges is '签发证书时的域名验证应答,验证结束后删除,最多保留 1 天';
+comment on column acme_challenges.id is '主键 ID';
+comment on column acme_challenges.token is '证书机构给出的验证标识,不能重复';
+comment on column acme_challenges.key_authorization is '证书机构访问验证地址时返回的内容';
+comment on column acme_challenges.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column acme_challenges.created_at is '创建时间';
+comment on column acme_challenges.updated_at is '更新时间';
+
+create table audit_logs
+(
+    id         bigint generated always as identity primary key,
+    user_name  text        not null,
+    method     text        not null,
+    path       text        not null,
+    status     int         not null,
+    detail     text,
+    ip         text        not null,
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+comment on table audit_logs is '操作日志,只添加,不修改';
+comment on column audit_logs.id is '主键 ID';
+comment on column audit_logs.user_name is '操作人的用户名';
+comment on column audit_logs.method is 'HTTP 方法';
+comment on column audit_logs.path is '请求路径';
+comment on column audit_logs.status is 'HTTP 状态码';
+comment on column audit_logs.detail is '操作说明,没有时为空';
+comment on column audit_logs.ip is '来源 IP';
+comment on column audit_logs.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column audit_logs.created_at is '创建时间,即操作时间';
+comment on column audit_logs.updated_at is '更新时间';
