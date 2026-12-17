@@ -1,13 +1,27 @@
 spring:
   application:
     name: gateway-manager
+  config:
+    # 本机运行时读取项目根目录的 .env,没有这个文件时忽略。环境变量优先于 .env
+    import: optional:file:.env[.properties]
   datasource:
     url: ${DB_URL:jdbc:postgresql://localhost:5432/gateway}
     username: ${DB_USER:gateway}
     password: ${DB_PASSWORD:}
+  sql:
+    init:
+      # 默认每次启动都执行 schema.sql,创建缺少的表和字段,失败时停止启动。never 表示不执行
+      mode: ${SQL_INIT_MODE:always}
+      schema-locations: classpath:schema.sql
   threads:
     virtual:
       enabled: true
+  web:
+    resources:
+      cache:
+        cachecontrol:
+          # 管理页面的文件名不带哈希,每次都要确认有没有更新
+          no-cache: true
   jackson:
     mapper:
       # 按字段的声明顺序输出,id 在最前面,便于阅读
@@ -22,6 +36,21 @@ mybatis-plus:
   configuration:
     # 等待锁之后必须读到最新的数据,不使用事务内的查询缓存
     local-cache-scope: statement
+
+# API 文档。放在 /ui/ 下,管理域名已经转发这个前缀
+springdoc:
+  paths-to-match: /api/**
+  api-docs:
+    path: /ui/api-docs
+  swagger-ui:
+    path: /ui/docs
+    # 打开时只显示接口列表,不展开数据结构
+    default-models-expand-depth: -1
+    operations-sorter: alpha
+    # 不显示顶栏:它的内联样式会被内容安全策略拦截
+    layout: BaseLayout
+  # ApiExceptionHandler 没有标注状态码,错误响应由 OpenApiConfiguration 统一说明
+  override-with-generic-response: false
 
 logging:
   pattern:

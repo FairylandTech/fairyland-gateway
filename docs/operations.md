@@ -41,7 +41,7 @@ cd /opt/fairyland-gateway
 
 | 脚本                        | 检查内容                                                              |
 |-----------------------------|-----------------------------------------------------------------------|
-| `./scripts/smoke.sh`        | 在已安装的网关上临时添加并删除一个站点,检查 API、Kong、静态文件和权限 |
+| `./scripts/smoke.sh`        | 在已安装的网关上临时添加并删除一个站点,检查 API、Kong、静态文件、访问控制和权限 |
 | `./scripts/cert-test.sh`    | 证书签发、续期和管理域名。使用测试证书机构 Pebble,不需要域名和公网    |
 | `./scripts/migrate-test.sh` | 演练备份、删除、在新目录恢复                                          |
 
@@ -70,7 +70,9 @@ git pull
 ./deploy/install.sh
 ```
 
-只更新 manager 时网站访问不中断;Kong 的镜像或设置有变化时会短暂中断。数据表会自动升级,不能直接退回旧版本;需要退回时,用更新前的备份恢复。
+只更新 manager 时网站访问不中断;Kong 的镜像或设置有变化时会短暂中断。manager 启动时会自动添加缺少的表和字段,不能直接退回旧版本;需要退回时,用更新前的备份恢复。
+
+以前的版本用 Flyway 管理表结构。更新后它的记录表 `flyway_schema_history` 会留在数据库里,不再使用,可以不处理。
 
 ### 从 0.1.1 升级
 
@@ -90,8 +92,7 @@ git pull
 ./backup.sh
 docker compose stop manager
 git pull
-cat deploy/upgrade-0.1.0.sql <(grep '^comment on ' gateway-manager/src/main/resources/db/migration/V1__init.sql) |
-  docker compose exec -T postgres psql -U gateway -d gateway -v ON_ERROR_STOP=1 -q -1
+docker compose exec -T postgres psql -U gateway -d gateway -v ON_ERROR_STOP=1 -q -1 < deploy/upgrade-0.1.0.sql
 ./deploy/install.sh
 ```
 
@@ -124,9 +125,22 @@ cat deploy/upgrade-0.1.0.sql <(grep '^comment on ' gateway-manager/src/main/reso
 | `FAILED`  | 从未签发成功,原因在 `lastError`                  |
 | `EXPIRED` | 证书已过期且续期没有成功                         |
 
+## 管理页面
+
+manager 自带管理页面,可以管理站点、后端、用户和各种密钥,查看证书、操作日志和系统状态。用 API Key 登录,权限与调用 API 时相同。
+
+- 没有设置管理域名时,先建立隧道,再打开 `http://127.0.0.1:8088/`:
+
+  ```text
+  ssh -L 8088:127.0.0.1:8088 用户@服务器
+  ```
+
+- 设置了[管理域名](#管理域名)后,直接打开 `https://管理域名/`。
+- API Key 只保存在当前标签页里,关闭后需要重新输入。建议为自己创建单独的密钥,不要使用 `.env` 里的内置管理员密钥。
+
 ## 管理域名
 
-设置后,可以从公网用 `https://管理域名/api/v1/…` 调用 API。
+设置后,可以从公网打开 `https://管理域名/` 使用管理页面,或用 `https://管理域名/api/v1/…` 调用 API。
 
 1. 准备一个专用的域名,解析到服务器。它不能同时用于站点。
 2. 按[证书](#证书)一节启用证书签发,并使用**正式环境**。测试环境的证书不受信任,调用方如果忽略证书错误,密钥可能被截获。
@@ -139,7 +153,7 @@ cat deploy/upgrade-0.1.0.sql <(grep '^comment on ' gateway-manager/src/main/reso
 
 4. 在服务器上查看 `GET /api/v1/system/status` 的 `adminDomain`,证书状态变为 `ACTIVE` 后即可使用。
 
-- 没有证书之前不开放。只转发 `/api/`,用 HTTP 调用时返回 426,不会跳转。**如果误用了 HTTP,密钥已经明文发出,应立即更换。**
+- 没有证书之前不开放。只转发 `/api/`、管理页面和 API 文档。用 HTTP 打开页面时跳转到 HTTPS;用 HTTP 调用 API 时返回 426,不会跳转。**如果误用了 HTTP,密钥已经明文发出,应立即更换。**
 - `GATEWAY_ADMIN_ALLOW` 不填时不限制来源 IP。调用方 IP 固定时建议填写,不在名单里的 IP 会得到 403。白名单不影响网站和证书签发。
 - 日常调用建议为每个人创建单独的密钥,不要共用 `.env` 里的内置管理员密钥。
 - 签发失败后可以调用 `POST /api/v1/system/certificate/retry` 重试,距离上次尝试要超过 15 分钟。

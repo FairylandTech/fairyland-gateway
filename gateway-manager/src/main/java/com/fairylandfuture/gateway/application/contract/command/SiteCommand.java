@@ -1,5 +1,6 @@
 package com.fairylandfuture.gateway.application.contract.command;
 
+import com.fairylandfuture.gateway.application.contract.shared.RateLimitSetting;
 import com.fairylandfuture.gateway.common.enums.SiteRuleType;
 import lombok.Builder;
 import lombok.Getter;
@@ -16,6 +17,11 @@ public class SiteCommand {
     private final String name;
     private final List<String> domains;
     private final boolean forceHttps;
+    /**
+     * IP 黑白名单,为 null 表示不限制。
+     */
+    private final List<String> ipAllow;
+    private final List<String> ipDeny;
     /**
      * 所有者的用户名。新建时为 null 表示调用方自己,修改时为 null 表示不变。
      */
@@ -34,5 +40,7 @@ public class SiteCommand {
         private final String upstream;
         private final Boolean websocket;
         private final Boolean spaFallback;
+        private final Boolean requireKey;
+        private final RateLimitSetting rateLimit;
     }
 }

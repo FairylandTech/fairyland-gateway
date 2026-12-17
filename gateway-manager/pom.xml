@@ -6,11 +6,11 @@
 
     <parent>
         <groupId>com.fairylandfuture</groupId>
-        <artifactId>gateway</artifactId>
-        <version>0.2.0</version>
+        <artifactId>fairyland-gateway</artifactId>
+        <version>${revision}</version>
     </parent>
 
-    <artifactId>gateway-manager</artifactId>
+    <artifactId>fairyland-gateway-manager</artifactId>
     <name>Fairyland Gateway Manager</name>
 
     <properties>
@@ -18,6 +18,8 @@
         <mybatis-plus.version>3.5.19</mybatis-plus.version>
         <acme4j.version>5.1.0</acme4j.version>
         <commons-compress.version>1.28.0</commons-compress.version>
+        <!-- 与 Spring Boot 的版本对应,升级 Spring Boot 时一起检查 -->
+        <springdoc.version>3.3.0</springdoc.version>
 
         <!-- 测试 -->
         <archunit.version>1.5.1</archunit.version>
@@ -42,7 +44,7 @@
     <dependencies>
         <dependency>
             <groupId>com.fairylandfuture</groupId>
-            <artifactId>gateway-common</artifactId>
+            <artifactId>fairyland-gateway-common</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -58,11 +60,7 @@
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-flyway</artifactId>
-        </dependency>
-        <dependency>
-            <groupId>org.flywaydb</groupId>
-            <artifactId>flyway-database-postgresql</artifactId>
+            <artifactId>spring-boot-starter-jdbc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.postgresql</groupId>
@@ -87,6 +85,12 @@
             <groupId>org.shredzone.acme4j</groupId>
             <artifactId>acme4j-client</artifactId>
             <version>${acme4j.version}</version>
+        </dependency>
+        <!-- API 文档和 Swagger UI -->
+        <dependency>
+            <groupId>org.springdoc</groupId>
+            <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+            <version>${springdoc.version}</version>
         </dependency>
         <!-- JDK 自带的 zip 工具无法识别压缩包里的符号链接 -->
         <dependency>

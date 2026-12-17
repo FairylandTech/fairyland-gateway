@@ -1,11 +1,11 @@
 # Fairyland Gateway
 
-基于 Kong 和 Java 的自托管网关。调用 API 就能绑定域名,添加反向代理或发布静态网站,HTTPS 证书自动签发和续期。
+基于 Kong 和 Java 的自托管网关。通过管理页面或 API 就能绑定域名,添加反向代理或发布静态网站,HTTPS 证书自动签发和续期。
 
 每套网关独立部署在一台服务器上,只管理自己的域名和后端。多套之间没有统一入口,由 DNS 分流,一套出故障不影响其他。
 
 > [!WARNING]
-> 第一期功能已写完,自动化测试使用模拟的 Kong 和证书机构,还没有在真实环境完成验收。请先在测试服务器上运行
+> 第一期和第二期功能已写完,自动化测试使用模拟的 Kong 和证书机构,还没有在真实环境完成验收。请先在测试服务器上运行
 > `scripts/` 里的[检查脚本](docs/operations.md#检查),不要直接用于生产环境。已知缺陷见 [TODO.md](TODO.md)。
 
 ## 功能
@@ -13,6 +13,8 @@
 - **反向代理**:按域名和路径转发,支持 WebSocket 和多个后端地址。
 - **静态网站**:上传 zip 立即发布,可以切换版本和回滚,支持单页应用。
 - **自动 HTTPS**:通过 Let's Encrypt 为每个域名签发和续期证书,失败时自动重试。
+- **访问控制**:按站点设置 IP 黑白名单,按路径设置限流和密钥鉴权。
+- **管理页面**:在浏览器里管理站点、后端、用户和密钥。
 - **多用户**:每个人使用自己的 API Key,普通用户只能管理自己的站点,所有修改都有日志。
 - **安全变更**:Kong 不接受新配置时自动回滚,已有网站不受影响。
 - **可迁移**:一条命令备份,在新服务器恢复后不用重新签发证书。目前只支持从源码目录安装的网关。
@@ -119,8 +121,8 @@ HTTPS。
 
 ## 文档
 
-- [API 使用说明](docs/api.md):站点、静态文件发布、用户和权限、接口列表
-- [部署和运维](docs/operations.md):安装、生产环境、检查、日志、更新、证书、管理域名、备份和迁移
+- [API 使用说明](docs/api.md):站点、静态文件发布、访问控制、用户和权限、接口列表。运行后可以打开 Swagger 文档 `/ui/docs`
+- [部署和运维](docs/operations.md):安装、生产环境、检查、日志、更新、证书、管理页面、管理域名、备份和迁移
 - [TODO](TODO.md):已知缺陷和修复思路
 
 ## 工作原理
@@ -159,6 +161,8 @@ manager 启动时和每分钟都会比对 Kong 的配置与数据库,不一致�
 - **Kong 不连接数据库**:避免逐项修改时只生效一半,Postgres 停机时 Kong 也能重启。代价是每次修改都要重新加载整份配置。
 - **不用 Kong 的 ACME 插件**:不连接数据库时,它需要另外部署 Redis 等存储,也难以通过 API 返回签发状态和失败原因。
 - **静态文件由 nginx 提供**:Kong 没有这个功能。Kong 在路径前加上站点编号后转发,新增站点不用重载 nginx。
+- **限流计数保存在 Kong 的内存里**:不需要另外部署 Redis。代价是重启 Kong 后计数清零。
+- **管理页面不用前端框架**:只有一个 HTML、一个 CSS 和一个 JS 文件,构建时不需要 Node。
 - **固定使用开源镜像 `kong:3.9.5`**:3.10 起没有开源版,不要换成企业版镜像 `kong/kong-gateway`。开源版以后可能停止维护,所以与 Kong
   有关的代码集中在 `infrastructure/port/kong`,需要更换时只重写这一部分。
 
@@ -169,19 +173,37 @@ manager 启动时和每分钟都会比对 Kong 的配置与数据库,不一致�
 - **后端地址**:只能转发到管理员登记的后端,不能登记本机回环、云主机元数据和网关内部的地址。
 - **证书私钥**:用 AES-256-GCM 加密后存入数据库。`kong.yml` 含明文私钥,只有运行 Kong 和 manager 的用户可读,不包含在备份里。
 - **API Key**:完整内容只在创建时显示一次,数据库只保存哈希,可以设置过期时间或删除。
+- **站点的访问密钥**:Kong 需要原文才能验证,所以加密后存入数据库,并且明文写入 `kong.yml`,保护方式与证书私钥相同。
+- **管理页面**:API Key 只保存在当前标签页。内容安全策略(CSP)只允许运行自己的脚本,也不允许被其他网站嵌入。
 - **上传的 zip**:拒绝 `..`、绝对路径和符号链接,以点开头的文件不对外提供。
 
 后端应读取 `X-Real-IP` 获取访客 IP。`X-Forwarded-For` 的第一个值可以由访客伪造。
 
 ## 开发
 
-manager 使用 Java 25、Spring Boot 4.2、MyBatis-Plus、Flyway 和 acme4j。
+manager 使用 Java 25、Spring Boot 4.2、MyBatis-Plus、acme4j 和 springdoc。
 
 开发需要 Java 25 和 Maven,不需要 Docker:测试使用内嵌的 Postgres,以及模拟的 Kong 和证书机构。
 
 ```bash
 mvn test
 ```
+
+在本机运行 `GatewayApplication` 时,设置都写在项目根目录的 `.env` 里,不使用 Spring 的 profile。工作目录必须是项目根目录:
+
+```text
+# 两个密钥用 openssl rand -hex 32 生成
+GATEWAY_ADMIN_KEY=
+GATEWAY_MASTER_KEY=
+DB_URL=jdbc:postgresql://localhost:5432/gateway
+DB_USER=gateway
+DB_PASSWORD=
+KONG_ADMIN_URL=http://localhost:8001
+KONG_CONFIG_FILE=data/kong/kong.yml
+SITES_DIR=data/sites
+```
+
+先运行 `mkdir -p data/kong`。值后面不能写注释。`SQL_INIT_MODE=never` 可以关闭启动时的自动建表。
 
 用本地代码构建镜像并替换正在运行的 manager(先用 `./deploy/install.sh` 安装过;再次运行它会换回发布的镜像):
 
@@ -215,6 +237,7 @@ web
   security    认证、权限检查和操作日志
   trace       trace id 和访问日志
   error       统一的错误响应
+  openapi     Swagger 文档的公共部分。接口和字段的说明写在 controller 和 payload 的注解里
   shared      多个子包共用的请求信息:当前用户的属性名、Kong 添加的请求头
 job           定时任务
 ```
@@ -269,7 +292,8 @@ config        配置项和 Spring 配置,并创建领域层需要配置的对象
 | `infrastructure/port/acme/AcmeCertificateAuthority.java` | 与证书机构交互                                      |
 | `infrastructure/persistence/`                            | 数据对象、Mapper 和仓储实现                         |
 | `interfaces/web/security/AccessInterceptor.java`         | 普通用户的权限。新增接口默认只有管理员能访问        |
-| `gateway-manager/src/main/resources/db/migration/`       | 数据表。已发布的文件不要修改,改表结构时新增 `V2__…` |
+| `gateway-manager/src/main/resources/static/`             | 管理页面                                            |
+| `gateway-manager/src/main/resources/schema.sql`          | 数据表,启动时自动执行。改表结构时在末尾添加可重复执行的语句,并把第一行的版本加 1 |
 
 ### 发布镜像
 
@@ -288,7 +312,7 @@ GitHub Actions 构建 amd64 和 arm64 镜像,发布到 `ghcr.io/fairylandtech/fa
 | 阶段   | 内容                                                                              | 状态                 |
 |--------|-----------------------------------------------------------------------------------|----------------------|
 | 第一期 | 反向代理、静态网站、自动 HTTPS、多用户、操作日志、管理域名、备份和迁移            | 已写完,等待真实环境验收 |
-| 第二期 | 网站的限流、IP 黑白名单和接口鉴权(使用 Kong 自带的插件),管理页面                 | 未开始               |
+| 第二期 | 网站的限流、IP 黑白名单和接口鉴权(使用 Kong 自带的插件),管理页面                 | 已写完,等待真实环境验收 |
 | 第三期 | DNS 验证、泛域名证书                                                              | 未开始               |
 
 导入已有证书也还没有实现。不打算做:多机集群、管理多套网关的中央平台、让调用方直接提交 Kong 配置。

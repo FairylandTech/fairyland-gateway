@@ -23,6 +23,13 @@ old_database_pending() { # 有旧卷,而且还没有复制过。data/postgres �
   ! docker run --rm --user 0 --entrypoint test -v "$PWD/data:/data" "$KONG_IMAGE" -e /data/postgres/PG_VERSION
 }
 
+# 当前代码的表结构版本,写在 schema.sql 的第一行。写入备份,恢复时用来拒绝更新版本的备份
+schema_version() {
+  local version; version=$(sed -n '1s/^-- 表结构版本:\([0-9][0-9]*\)$/\1/p' gateway-manager/src/main/resources/schema.sql)
+  [[ -n $version ]] || die "schema.sql 的第一行没有表结构版本"
+  echo "$version"
+}
+
 # 主密钥的指纹。写入备份,恢复时用来确认 .env 与数据库匹配,不能由它推算出主密钥
 key_fingerprint() {
   local key; key=$(env_value GATEWAY_MASTER_KEY)

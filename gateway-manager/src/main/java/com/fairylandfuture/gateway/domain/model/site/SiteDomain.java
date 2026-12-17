@@ -2,6 +2,7 @@ package com.fairylandfuture.gateway.domain.model.site;
 
 import com.fairylandfuture.gateway.common.enums.SiteRuleType;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.IpAccess;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import lombok.Builder;
 import lombok.Getter;
@@ -11,7 +12,7 @@ import java.util.List;
 import java.util.stream.Collectors;
 
 /**
- * 站点,聚合根。包含绑定的域名和转发规则。
+ * 站点,聚合根。包含绑定的域名、IP 黑白名单和转发规则。
  */
 @Getter
 @Builder
@@ -36,20 +37,23 @@ public class SiteDomain {
     private String ownerName;
     private List<DomainName> domains;
     private boolean forceHttps;
+    @Builder.Default
+    private IpAccess ipAccess = IpAccess.NONE;
     private List<SiteRule> rules;
 
-    public static SiteDomain create(
-            String name, long ownerId, List<DomainName> domains, boolean forceHttps, List<SiteRule> rules) {
-        return SiteDomain.builder().name(name).ownerId(ownerId).domains(domains).forceHttps(forceHttps).rules(rules)
-                .enabled(true).build();
+    public static SiteDomain create(String name, long ownerId, List<DomainName> domains, boolean forceHttps,
+                                    IpAccess ipAccess, List<SiteRule> rules) {
+        return SiteDomain.builder().name(name).ownerId(ownerId).domains(domains).forceHttps(forceHttps)
+                .ipAccess(ipAccess).rules(rules).enabled(true).build();
     }
 
-    public void modify(
-            String name, long ownerId, List<DomainName> domains, boolean forceHttps, List<SiteRule> rules) {
+    public void modify(String name, long ownerId, List<DomainName> domains, boolean forceHttps,
+                       IpAccess ipAccess, List<SiteRule> rules) {
         this.name = name;
         this.ownerId = ownerId;
         this.domains = domains;
         this.forceHttps = forceHttps;
+        this.ipAccess = ipAccess;
         this.rules = rules;
     }
 

@@ -1,8 +1,10 @@
 package com.fairylandfuture.gateway.application.contract.result;
 
+import com.fairylandfuture.gateway.application.contract.shared.RateLimitSetting;
 import com.fairylandfuture.gateway.common.enums.SiteRuleType;
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
@@ -22,6 +24,8 @@ public class SiteResult {
     private final String owner;
     private final List<String> domains;
     private final boolean forceHttps;
+    private final List<String> ipAllow;
+    private final List<String> ipDeny;
     private final List<RuleResult> rules;
     private final Integer currentRelease;
     private final Instant createdAt;
@@ -30,12 +34,13 @@ public class SiteResult {
     public static SiteResult of(SiteDomain site) {
         return new SiteResult(site.getId(), site.getName(), site.getOwnerName(),
                 site.getDomains().stream().map(DomainName::getValue).toList(), site.isForceHttps(),
+                site.getIpAccess().getAllow(), site.getIpAccess().getDeny(),
                 site.getRules().stream().map(RuleResult::of).toList(), site.getCurrentRelease(),
                 site.getCreatedAt(), site.getUpdatedAt());
     }
 
     /**
-     * 不适用于该类型的字段为 null。
+     * 不适用于该类型的字段为 null。不限流时 rateLimit 为 null。
      */
     @Getter
     @AllArgsConstructor
@@ -46,11 +51,19 @@ public class SiteResult {
         private final String upstream;
         private final Boolean websocket;
         private final Boolean spaFallback;
+        private final Boolean requireKey;
+        private final RateLimitSetting rateLimit;
 
         private static RuleResult of(SiteRule rule) {
             boolean proxy = rule.getType() == SiteRuleType.PROXY;
             return new RuleResult(rule.getPath().getValue(), rule.getType(), rule.getUpstreamName(),
-                    proxy ? rule.isWebsocket() : null, proxy ? null : rule.isSpaFallback());
+                    proxy ? rule.isWebsocket() : null, proxy ? null : rule.isSpaFallback(),
+                    proxy ? rule.isRequireKey() : null, toSetting(rule.getRateLimit()));
+        }
+
+        private static RateLimitSetting toSetting(RateLimit limit) {
+            return limit == null ? null
+                    : new RateLimitSetting(limit.getSecond(), limit.getMinute(), limit.getHour());
         }
     }
 }

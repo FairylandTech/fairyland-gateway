@@ -3,6 +3,7 @@ package com.fairylandfuture.gateway.interfaces.rest.payload.site;
 import com.fairylandfuture.gateway.application.contract.command.SiteCommand;
 import com.fairylandfuture.gateway.application.contract.command.SiteCommand.RuleCommand;
 import com.fairylandfuture.gateway.common.enums.SiteRuleType;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -15,47 +16,88 @@ import java.util.List;
 
 /**
  * forceHttps 不传时为 true。每个域名在证书签发后才开始跳转到 HTTPS。
+ * ipAllow 和 ipDeny 是 IP 或网段,不传时不限制。ipAllow 不为空时,只有名单里的 IP 可以访问。
  * owner 是所有者的用户名,只有管理员可以指定其他人。新建时不传表示自己,修改时不传表示不变。
  */
 @Getter
 @Setter
+@Schema(example = """
+        {
+          "name": "订单接口",
+          "domains": ["api.example.com"],
+          "forceHttps": true,
+          "ipAllow": [],
+          "ipDeny": ["203.0.113.9"],
+          "rules": [
+            {
+              "path": "/",
+              "type": "PROXY",
+              "upstream": "order-api",
+              "websocket": false,
+              "requireKey": false,
+              "rateLimit": { "second": 10, "minute": 300 }
+            }
+          ]
+        }""")
 public class SiteRequest {
 
     @NotBlank
     @Size(max = 100)
+    @Schema(description = "名称", example = "订单接口")
     private String name;
     @NotEmpty
     @Size(max = 50)
+    @Schema(description = "域名,不能被其他站点使用,不支持泛域名", example = "[\"api.example.com\"]")
     private List<String> domains;
+    @Schema(description = "有证书后是否把 HTTP 跳转到 HTTPS,不传时为 true", example = "true")
     private Boolean forceHttps;
+    @Size(max = 200)
+    @Schema(description = "IP 白名单,填写 IP 或网段。不为空时,只有名单里的 IP 可以访问", example = "[\"203.0.113.0/24\"]")
+    private List<String> ipAllow;
+    @Size(max = 200)
+    @Schema(description = "IP 黑名单,填写 IP 或网段。同时在白名单里时,仍然不能访问", example = "[\"203.0.113.9\"]")
+    private List<String> ipDeny;
+    @Schema(description = "所有者的用户名,只有管理员可以指定其他人。新建时不传表示自己,修改时不传表示不变")
     private String owner;
     @NotEmpty
     @Size(max = 50)
+    @Schema(description = "转发规则,路径不能重复")
     private List<@NotNull @Valid RuleRequest> rules;
 
     public SiteCommand toCommand() {
         return SiteCommand.builder().name(name).domains(domains).forceHttps(forceHttps == null || forceHttps)
-                .owner(owner).rules(rules.stream().map(RuleRequest::toCommand).toList()).build();
+                .ipAllow(ipAllow).ipDeny(ipDeny).owner(owner).rules(rules.stream().map(RuleRequest::toCommand).toList()).build();
     }
 
     /**
-     * upstream 和 websocket 只用于 PROXY,spaFallback 只用于 STATIC。
+     * upstream、websocket 和 requireKey 只用于 PROXY,spaFallback 只用于 STATIC。rateLimit 不传时不限流。
      */
     @Getter
     @Setter
     public static class RuleRequest {
 
         @NotNull
+        @Schema(description = "匹配的路径前缀", example = "/api/")
         private String path;
         @NotNull
+        @Schema(description = "PROXY 转发到后端,STATIC 提供已发布的静态文件")
         private SiteRuleType type;
+        @Schema(description = "后端的名称,只用于 PROXY,必须填写", example = "order-api")
         private String upstream;
+        @Schema(description = "是否支持 WebSocket,只用于 PROXY")
         private Boolean websocket;
+        @Schema(description = "找不到文件时是否返回 index.html(单页应用),只用于 STATIC")
         private Boolean spaFallback;
+        @Schema(description = "访问时是否必须用请求头 X-API-Key 带上站点的访问密钥,只用于 PROXY")
+        private Boolean requireKey;
+        @Valid
+        @Schema(description = "限流,不传时不限制。requireKey 为 true 时按访问密钥计数,否则按访客 IP 计数")
+        private RateLimitPayload rateLimit;
 
         private RuleCommand toCommand() {
             return RuleCommand.builder().path(path).type(type).upstream(upstream).websocket(websocket)
-                    .spaFallback(spaFallback).build();
+                    .spaFallback(spaFallback).requireKey(requireKey)
+                    .rateLimit(rateLimit == null ? null : rateLimit.toSetting()).build();
         }
     }
 }

@@ -7,13 +7,13 @@ cd "$(dirname "$0")/.." # 项目根目录
 
 DOMAIN=smoke-test.example
 BACKEND=gateway-smoke-backend
-SITE_ID=; UPSTREAM_ID=; USER_ID=
+SITE_ID=; SITE_2=; UPSTREAM_ID=; USER_ID=
 ZIP=$(mktemp)
 # 两个版本的测试网页:index.html、assets/app.js,第一个版本还有一个不应该对外提供的 .env
 ZIP_1=UEsDBBQAAAAIAG8ckF2KjIZ8EgAAABAAAAAKAAAAaW5kZXguaHRtbCvOzc9OVShKzUlNLE7VNeQCAFBLAwQUAAAACABvHJBdnKw3egcAAAAFAAAADQAAAGFzc2V0cy9hcHAuanPLKtY15AIAUEsDBBQAAAAIAG8ckF1ebMDmCQAAAAcAAAAEAAAALmVudgt2dQ5yDeECAFBLAQIUAxQAAAAIAG8ckF2KjIZ8EgAAABAAAAAKAAAAAAAAAAAAAACAAQAAAABpbmRleC5odG1sUEsBAhQDFAAAAAgAbxyQXZysN3oHAAAABQAAAA0AAAAAAAAAAAAAAIABOgAAAGFzc2V0cy9hcHAuanNQSwECFAMUAAAACABvHJBdXmzA5gkAAAAHAAAABAAAAAAAAAAAAAAAgAFsAAAALmVudlBLBQYAAAAAAwADAKUAAACXAAAAAAA=
 ZIP_2=UEsDBBQAAAAIAG8ckF1J36tXEgAAABAAAAAKAAAAaW5kZXguaHRtbCvOzc9OVShKzUlNLE7VNeICAFBLAwQUAAAACABvHJBdX/8aUQcAAAAFAAAADQAAAGFzc2V0cy9hcHAuanPLKtY14gIAUEsBAhQDFAAAAAgAbxyQXUnfq1cSAAAAEAAAAAoAAAAAAAAAAAAAAIABAAAAAGluZGV4Lmh0bWxQSwECFAMUAAAACABvHJBdX/8aUQcAAAAFAAAADQAAAAAAAAAAAAAAgAE6AAAAYXNzZXRzL2FwcC5qc1BLBQYAAAAAAgACAHMAAABsAAAAAAA=
 
-site() { curl -sS -m 10 -H "Host: $DOMAIN" -w ' HTTP=%{http_code}' "http://127.0.0.1:${HTTP_PORT:-80}${1:-/}" 2>&1; }
+site() { curl -sS -m 10 -H "Host: $DOMAIN" "${@:2}" -w ' HTTP=%{http_code}' "http://127.0.0.1:${HTTP_PORT:-80}${1:-/}" 2>&1; }
 wait_site() { # 等待最多 20 秒,直到响应包含指定内容
   local i body
   for i in {1..40}; do body=$(site); [[ $body == *"$1"* ]] && break; sleep 0.5; done
@@ -23,6 +23,7 @@ upload() { base64 -d <<<"$1" > "$ZIP" && api POST "/sites/$SITE_ID/releases" "@$
 cleanup() {
   rm -f "$ZIP"
   [[ -n $SITE_ID ]] && api DELETE "/sites/$SITE_ID" >/dev/null
+  [[ -n $SITE_2 ]] && api DELETE "/sites/$SITE_2" >/dev/null
   [[ -n $UPSTREAM_ID ]] && api DELETE "/upstreams/$UPSTREAM_ID" >/dev/null
   [[ -n $USER_ID ]] && api DELETE "/users/$USER_ID" >/dev/null
   docker rm -f "$BACKEND" >/dev/null 2>&1
@@ -52,6 +53,27 @@ check "不能执行管理员的操作" "$(API_KEY=$USER_KEY api DELETE "/upstrea
 r=$(api DELETE "/users/$USER_ID"); check "删除用户" "$r" HTTP=204; [[ $r == *HTTP=204* ]] && USER_ID=
 check "删除后密钥失效" "$(API_KEY=$USER_KEY api GET /me)" HTTP=401
 check "操作日志有记录" "$(api GET '/audit-logs?limit=5')" '"detail":"用户 smoke-test"'
+
+protect() { # protect <站点的附加字段> <规则的附加字段>
+  api PUT "/sites/$SITE_ID" "{\"name\":\"smoke-test\",\"domains\":[\"$DOMAIN\"]$1,\"rules\":[{\"path\":\"/\",\"type\":\"PROXY\",\"upstream\":\"smoke-test\"$2}]}"
+}
+check "设置 IP 白名单" "$(protect ',"ipAllow":["203.0.113.1"]' '')" HTTP=200
+check "不在白名单里的 IP 被拒绝" "$(wait_site HTTP=403)" HTTP=403
+check "设置密钥鉴权" "$(protect '' ',"requireKey":true')" HTTP=200
+check "没有访问密钥时被拒绝" "$(wait_site HTTP=401)" HTTP=401
+SITE_KEY=$(api POST "/sites/$SITE_ID/keys" '{"name":"smoke-test"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
+for _ in {1..40}; do r=$(site / -H "X-API-Key: $SITE_KEY"); [[ $r == *HTTP=200* ]] && break; sleep 0.5; done
+check "带上访问密钥后可以访问" "$r" "Welcome to nginx"
+r=$(api POST /sites "{\"name\":\"smoke-test-2\",\"domains\":[\"2.$DOMAIN\"],\"rules\":[{\"path\":\"/\",\"type\":\"PROXY\",\"upstream\":\"smoke-test\"}]}"); SITE_2=$(id_of "$r")
+OTHER_KEY=$(api POST "/sites/$SITE_2/keys" '{"name":"smoke-test"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
+for _ in {1..40}; do r=$(site / -H "X-API-Key: $OTHER_KEY"); [[ $r == *HTTP=403* ]] && break; sleep 0.5; done
+check "其他站点的访问密钥不能使用" "$r" HTTP=403
+api DELETE "/sites/$SITE_2" >/dev/null; SITE_2=
+check "设置限流" "$(protect '' ',"rateLimit":{"hour":3}')" HTTP=200
+check "超过限流次数后被拒绝" "$(wait_site HTTP=429)" HTTP=429
+check "取消访问控制" "$(protect '' '')" HTTP=200
+check "取消后恢复访问" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"
+check "管理页面可以打开" "$(curl -sS "http://127.0.0.1:${MANAGER_PORT:-8088}/" 2>&1)" "网关管理"
 
 docker compose up -d --force-recreate --no-deps --wait kong >/dev/null 2>&1
 check "重建 Kong 后从 kong.yml 恢复" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"

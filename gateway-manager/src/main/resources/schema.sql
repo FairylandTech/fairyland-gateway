@@ -1,7 +1,12 @@
+-- 表结构版本:2
+-- manager 每次启动都会完整执行一遍本文件,所以每条语句都必须可以重复执行(if not exists 等)。
+-- 修改表结构时不要改已有的建表语句,它们对已有的数据库不起作用。在文件末尾添加新的语句,并把第一行的版本加 1。
+-- 备份和恢复的脚本用第一行的版本判断备份能否恢复。
+
 -- 每个表都有 id、enabled、created_at、updated_at。
 -- enabled 表示启用或停用,不表示删除:停用的数据保留,可以随时恢复。目前只有 users 的 enabled 生效,其他表预留。
 
-create table users
+create table if not exists users
 (
     id         bigint generated always as identity primary key,
     name       text        not null unique,
@@ -20,9 +25,10 @@ comment on column users.updated_at is '更新时间';
 
 -- 内置管理员,id 固定为 1,使用 .env 里的 GATEWAY_ADMIN_KEY
 insert into users (name, role)
-values ('admin', 'ADMIN');
+select 'admin', 'ADMIN'
+where not exists (select 1 from users);
 
-create table api_keys
+create table if not exists api_keys
 (
     id           bigint generated always as identity primary key,
     user_id      bigint      not null references users (id) on delete cascade,
@@ -35,7 +41,7 @@ create table api_keys
     created_at   timestamptz not null default now(),
     updated_at   timestamptz not null default now()
 );
-create index on api_keys (user_id);
+create index if not exists api_keys_user_id_idx on api_keys (user_id);
 comment on table api_keys is '用户的 API 密钥';
 comment on column api_keys.id is '主键 ID';
 comment on column api_keys.user_id is '所属用户 ID,删除用户时一起删除';
@@ -48,7 +54,7 @@ comment on column api_keys.enabled is '是否启用:true 启用,false 停用。�
 comment on column api_keys.created_at is '创建时间';
 comment on column api_keys.updated_at is '更新时间,只更新 last_used_at 时不变';
 
-create table upstreams
+create table if not exists upstreams
 (
     id         bigint generated always as identity primary key,
     name       text        not null unique,
@@ -63,7 +69,7 @@ comment on column upstreams.enabled is '是否启用:true 启用,false 停用。
 comment on column upstreams.created_at is '创建时间';
 comment on column upstreams.updated_at is '更新时间';
 
-create table upstream_targets
+create table if not exists upstream_targets
 (
     id          bigint generated always as identity primary key,
     upstream_id bigint      not null references upstreams (id) on delete cascade,
@@ -85,7 +91,7 @@ comment on column upstream_targets.enabled is '是否启用:true 启用,false �
 comment on column upstream_targets.created_at is '创建时间';
 comment on column upstream_targets.updated_at is '更新时间';
 
-create table sites
+create table if not exists sites
 (
     id              bigint generated always as identity primary key,
     name            text        not null,
@@ -96,7 +102,7 @@ create table sites
     created_at      timestamptz not null default now(),
     updated_at      timestamptz not null default now()
 );
-create index on sites (owner_id);
+create index if not exists sites_owner_id_idx on sites (owner_id);
 comment on table sites is '站点';
 comment on column sites.id is '主键 ID';
 comment on column sites.name is '站点名称';
@@ -107,7 +113,7 @@ comment on column sites.enabled is '是否启用:true 启用,false 停用。预�
 comment on column sites.created_at is '创建时间';
 comment on column sites.updated_at is '更新时间,只切换发布版本时不变';
 
-create table site_domains
+create table if not exists site_domains
 (
     id         bigint generated always as identity primary key,
     domain     text        not null unique,
@@ -117,7 +123,7 @@ create table site_domains
     created_at timestamptz not null default now(),
     updated_at timestamptz not null default now()
 );
-create index on site_domains (site_id);
+create index if not exists site_domains_site_id_idx on site_domains (site_id);
 comment on table site_domains is '站点的域名';
 comment on column site_domains.id is '主键 ID';
 comment on column site_domains.domain is '域名,统一存小写的 punycode。不能重复,保证一个域名只属于一个站点';
@@ -127,7 +133,7 @@ comment on column site_domains.enabled is '是否启用:true 启用,false 停用
 comment on column site_domains.created_at is '创建时间';
 comment on column site_domains.updated_at is '更新时间';
 
-create table site_rules
+create table if not exists site_rules
 (
     id           bigint generated always as identity primary key,
     site_id      bigint      not null references sites (id) on delete cascade,
@@ -149,7 +155,7 @@ create table site_rules
             else false
             end)
 );
-create index on site_rules (upstream_id);
+create index if not exists site_rules_upstream_id_idx on site_rules (upstream_id);
 comment on table site_rules is '站点的路径规则。修改站点时全部删除并重新添加';
 comment on column site_rules.id is '主键 ID';
 comment on column site_rules.site_id is '所属站点 ID,删除站点时一起删除';
@@ -163,7 +169,7 @@ comment on column site_rules.enabled is '是否启用:true 启用,false 停用�
 comment on column site_rules.created_at is '创建时间';
 comment on column site_rules.updated_at is '更新时间';
 
-create table releases
+create table if not exists releases
 (
     id         bigint generated always as identity primary key,
     site_id    bigint      not null references sites (id) on delete cascade,
@@ -187,7 +193,7 @@ comment on column releases.enabled is '是否启用:true 启用,false 停用。�
 comment on column releases.created_at is '创建时间';
 comment on column releases.updated_at is '更新时间';
 
-create table certificates
+create table if not exists certificates
 (
     id                 bigint generated always as identity primary key,
     domain             text        not null unique,
@@ -207,7 +213,7 @@ create table certificates
     check (num_nulls(directory, chain, private_key, expires_at) in (0, 4)),
     check (site_domain = domain)
 );
-create index on certificates (site_domain);
+create index if not exists certificates_site_domain_idx on certificates (site_domain);
 comment on table certificates is '域名的证书,每个域名一张。directory、chain、private_key、expires_at 在第一次签发成功后才有值,续期失败时保留旧证书';
 comment on column certificates.id is '主键 ID';
 comment on column certificates.domain is '证书的域名,不能重复';
@@ -225,7 +231,7 @@ comment on column certificates.enabled is '是否启用:true 启用,false 停用
 comment on column certificates.created_at is '创建时间';
 comment on column certificates.updated_at is '更新时间';
 
-create table acme_accounts
+create table if not exists acme_accounts
 (
     id          bigint generated always as identity primary key,
     directory   text        not null unique,
@@ -244,7 +250,7 @@ comment on column acme_accounts.enabled is '是否启用:true 启用,false 停�
 comment on column acme_accounts.created_at is '创建时间';
 comment on column acme_accounts.updated_at is '更新时间';
 
-create table acme_challenges
+create table if not exists acme_challenges
 (
     id                bigint generated always as identity primary key,
     token             text        not null unique,
@@ -261,7 +267,7 @@ comment on column acme_challenges.enabled is '是否启用:true 启用,false 停
 comment on column acme_challenges.created_at is '创建时间';
 comment on column acme_challenges.updated_at is '更新时间';
 
-create table audit_logs
+create table if not exists audit_logs
 (
     id         bigint generated always as identity primary key,
     user_name  text        not null,
@@ -285,3 +291,60 @@ comment on column audit_logs.ip is '来源 IP';
 comment on column audit_logs.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
 comment on column audit_logs.created_at is '创建时间,即操作时间';
 comment on column audit_logs.updated_at is '更新时间';
+
+-- 站点的限流、IP 黑白名单和接口鉴权。
+
+alter table site_rules
+    add column if not exists require_key  boolean not null default false
+        constraint site_rules_require_key_check check (type = 'PROXY' or not require_key),
+    add column if not exists limit_second int check (limit_second > 0),
+    add column if not exists limit_minute int check (limit_minute > 0),
+    add column if not exists limit_hour   int check (limit_hour > 0);
+comment on column site_rules.require_key is '访问时是否必须带上站点的访问密钥,只用于 PROXY,STATIC 时为 false';
+comment on column site_rules.limit_second is '每秒最多的请求数,为空时不限制';
+comment on column site_rules.limit_minute is '每分钟最多的请求数,为空时不限制';
+comment on column site_rules.limit_hour is '每小时最多的请求数,为空时不限制';
+
+create table if not exists site_ip_rules
+(
+    id         bigint generated always as identity primary key,
+    site_id    bigint      not null references sites (id) on delete cascade,
+    position   int         not null,
+    action     text        not null check (action in ('ALLOW', 'DENY')),
+    cidr       text        not null,
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now(),
+    unique (site_id, position)
+);
+comment on table site_ip_rules is '站点的 IP 黑白名单。修改站点时全部删除并重新添加';
+comment on column site_ip_rules.id is '主键 ID';
+comment on column site_ip_rules.site_id is '所属站点 ID,删除站点时一起删除';
+comment on column site_ip_rules.position is '在站点中的顺序,从 0 开始';
+comment on column site_ip_rules.action is '作用:ALLOW 白名单,DENY 黑名单';
+comment on column site_ip_rules.cidr is 'IP 或网段,IPv4 或 IPv6';
+comment on column site_ip_rules.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column site_ip_rules.created_at is '创建时间';
+comment on column site_ip_rules.updated_at is '更新时间';
+
+create table if not exists site_keys
+(
+    id         bigint generated always as identity primary key,
+    site_id    bigint      not null references sites (id) on delete cascade,
+    name       text        not null,
+    prefix     text        not null,
+    secret     bytea       not null,
+    enabled    boolean     not null default true,
+    created_at timestamptz not null default now(),
+    updated_at timestamptz not null default now()
+);
+create index if not exists site_keys_site_id_idx on site_keys (site_id);
+comment on table site_keys is '站点的访问密钥,访客用它访问需要鉴权的规则。与管理 API 的 api_keys 无关';
+comment on column site_keys.id is '主键 ID';
+comment on column site_keys.site_id is '所属站点 ID,删除站点时一起删除';
+comment on column site_keys.name is '密钥名称,用于区分调用方';
+comment on column site_keys.prefix is '密钥的开头部分,用于辨认';
+comment on column site_keys.secret is '完整的密钥,用 GATEWAY_MASTER_KEY 加密。Kong 需要原文,所以不能只保存哈希';
+comment on column site_keys.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column site_keys.created_at is '创建时间';
+comment on column site_keys.updated_at is '更新时间';

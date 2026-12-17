@@ -1,5 +1,16 @@
 # API 使用说明
 
+大部分操作也可以在[管理页面](operations.md#管理页面)里完成。
+
+每个接口的参数和返回内容见 Swagger 文档,在管理页面右上角点击“API 文档”打开:
+
+| 地址           | 内容                                                           |
+|----------------|----------------------------------------------------------------|
+| `/ui/docs`     | Swagger UI,点击 Authorize 填写 API Key 后可以直接调用接口      |
+| `/ui/api-docs` | OpenAPI 3.1 的 JSON,可以导入 Postman、Apifox,或用来生成客户端 |
+
+打开文档不需要密钥,调用接口需要。在文档里调用的是真实的网关,修改会立即生效。
+
 ## 调用方式
 
 从公网调用 API 需要设置[管理域名](operations.md#管理域名)。没有设置时,API 只监听服务器本机的
@@ -44,7 +55,7 @@ POST /api/v1/sites
 - `code` 与 HTTP 状态码相同,含义见[状态码](#状态码)。
 - `data` 是接口返回的内容,列表接口返回数组。出错时为 `null`,原因在 `message` 里。
 - 删除成功时返回 `204`,没有内容。
-- Kong 直接拒绝的请求不经过 manager,不是这个格式,例如用 HTTP 访问管理域名,或 IP 不在白名单里。
+- Kong 直接拒绝的请求不经过 manager,不是这个格式,例如用 HTTP 调用管理 API,或 IP 不在白名单里。
 
 ## 静态站点
 
@@ -84,11 +95,76 @@ POST /api/v1/sites
   个文件,可在 [application.yml](../gateway-manager/src/main/resources/application.yml) 里调整。
 - 文件保存在 `data/sites`,由 `deploy/backup.sh` 和数据库一起备份。
 
+## 访问控制
+
+IP 黑白名单设在站点上,限流和密钥鉴权设在每条规则上,都可以不填:
+
+```text
+POST /api/v1/sites
+{
+  "name": "订单接口",
+  "domains": ["api.example.com"],
+  "ipAllow": ["203.0.113.0/24", "2001:db8::/32"],
+  "ipDeny": ["203.0.113.9"],
+  "rules": [
+    { "path": "/",     "type": "STATIC" },
+    { "path": "/api/", "type": "PROXY", "upstream": "order-api",
+      "requireKey": true, "rateLimit": { "second": 10, "minute": 300 } }
+  ]
+}
+```
+
+修改站点时要提交全部内容。**没有传的访问控制设置会被取消**,不是保持不变。
+
+访客的请求被拒绝时,由 Kong 直接返回:
+
+| 状态码 | 原因                                                             |
+|--------|------------------------------------------------------------------|
+| `401`  | 没有带访问密钥,或密钥不正确                                      |
+| `403`  | IP 不允许访问,或访问密钥属于其他站点                             |
+| `426`  | 用 HTTP 访问需要密钥的规则。不会跳转,密钥已经明文发出,应立即更换 |
+| `429`  | 超过限流次数                                                     |
+
+### IP 黑白名单
+
+- 填写 IP 或网段,支持 IPv4 和 IPv6,每个名单最多 200 个。
+- `ipAllow` 不为空时,只有名单里的 IP 可以访问。同时在两个名单里的 IP 不能访问。
+- 判断的是直接连接 Kong 的 IP。网关前面还有 CDN 或其他代理时,看到的是代理的 IP,不要使用这个功能。
+- 不影响证书签发。
+
+### 限流
+
+- `second`、`minute`、`hour` 至少设置一个,较长时间的次数不能小于较短时间的。
+- 每条规则单独计数。`requireKey` 为 `true` 的规则按访问密钥计数,其他规则按访客 IP 计数,同样不适合放在 CDN 后面使用。
+- 计数保存在 Kong 的内存里,重启 Kong 后清零。
+- 响应头 `RateLimit-Limit`、`RateLimit-Remaining` 和 `RateLimit-Reset` 是剩余次数等信息。
+
+### 访问密钥
+
+`requireKey` 只用于 `PROXY` 规则。为每个调用方创建一个密钥,完整的密钥只在创建时返回一次:
+
+```text
+POST /api/v1/sites/1/keys
+{ "name": "手机客户端" }
+```
+
+调用方在请求头里带上它:
+
+```text
+curl https://api.example.com/api/orders -H "X-API-Key: gsk_…"
+```
+
+- 访问密钥只能访问所属的站点,不能调用管理 API。管理 API 的密钥(`gwk_` 开头)也不能用来访问站点。
+- 删除后立即失效。不支持过期时间。
+- 后端看不到密钥。请求头 `X-Consumer-Username` 是 `site-站点编号-key-密钥编号`,可以用来区分调用方。其他规则的访客可以伪造这个请求头,不要在没有 `requireKey` 的规则里使用它。
+- 还没有签发证书的域名也接受 HTTP,此时密钥会明文传输,应等证书状态变为 `ACTIVE` 后再使用。站点的 `forceHttps` 为 `false` 时,始终接受 HTTP。
+- 跨域的网页不能使用:浏览器的预检请求不带密钥,会得到 401。写在网页里的密钥也会被所有访客看到。
+
 ## 用户和权限
 
 |                          | 管理员(`ADMIN`)             | 普通用户(`USER`) |
 |--------------------------|-----------------------------|------------------|
-| 站点、证书、发布版本     | 全部                        | 只有自己的       |
+| 站点、证书、发布版本、访问密钥 | 全部                  | 只有自己的       |
 | 后端                     | 增、删、改、查              | 只能查看和使用   |
 | API Key                  | 自己的,可以为他人创建、删除 | 自己的           |
 | 用户、操作日志、系统状态 | 可以                        | 不可以           |
@@ -119,6 +195,7 @@ POST /api/v1/users/2/api-keys
 | `POST /api/v1/sites/{id}/releases/{版本号}/activate`                       | 切换到指定版本                                                |
 | `GET /api/v1/sites/{id}/certificates`                                      | 证书状态、到期时间、失败原因                                  |
 | `POST /api/v1/sites/{id}/certificates/retry`                               | 立即重试失败的证书                                            |
+| `GET` `POST /api/v1/sites/{id}/keys`,`DELETE /api/v1/sites/{id}/keys/{密钥编号}` | 管理站点的访问密钥                                  |
 | `GET /api/v1/me`                                                           | 当前用户                                                      |
 | `GET` `POST /api/v1/api-keys`,`DELETE /api/v1/api-keys/{id}`               | 管理自己的密钥                                                |
 | `GET` `POST /api/v1/users`,`GET` `PUT` `DELETE /api/v1/users/{id}`         | 管理用户(管理员)                                              |

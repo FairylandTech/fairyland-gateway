@@ -6,11 +6,11 @@
 
     <parent>
         <groupId>com.fairylandfuture</groupId>
-        <artifactId>gateway</artifactId>
-        <version>0.2.0</version>
+        <artifactId>fairyland-gateway</artifactId>
+        <version>${revision}</version>
     </parent>
 
-    <artifactId>gateway-common</artifactId>
+    <artifactId>fairyland-gateway-common</artifactId>
     <name>Fairyland Gateway Common</name>
 
     <dependencies>

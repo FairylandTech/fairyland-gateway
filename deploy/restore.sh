@@ -35,7 +35,7 @@ manifest() { sed -n "s/^$1=//p" "$work/manifest"; }
    $(manifest sha256_sites) == "$(sha256 "$work/sites.tar.gz")" ]] || die "备份文件已损坏,校验值不一致"
 [[ $(manifest master_key_fingerprint) == "$(key_fingerprint)" ]] ||
   die ".env 里的 GATEWAY_MASTER_KEY 与备份不匹配,证书私钥将无法解密。请使用备份时那台服务器的 .env"
-supported=$(ls gateway-manager/src/main/resources/db/migration | sed -n 's/^V\([0-9]*\)__.*/\1/p' | sort -n | tail -1)
+supported=$(schema_version)
 (( $(manifest schema_version) <= supported )) || die "备份来自更新版本的网关,请先更新本机的代码"
 echo "备份时间:$(manifest created_at),$(manifest sites) 个站点"
 
