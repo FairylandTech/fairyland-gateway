@@ -203,12 +203,16 @@ function ruleEditor(rule, upstreams, remove) {
     const limits = Object.fromEntries(['second', 'minute', 'hour'].map(period =>
         [period, h('input', {type: 'number', min: 1, step: 1, max: 2147483647, value: rule.rateLimit?.[period] ?? ''})]));
     const limitHint = h('small', {className: 'muted'});
+    const readTimeout = h('input', {type: 'number', min: 1, max: 3600, step: 1, value: rule.readTimeout ?? ''});
     const proxyOnly = [field('后端', upstream, null, 'grow')];
+    const proxyTimeout = field('读超时(秒)', readTimeout,
+        '等待后端返回数据的最长时间。留空时为 60 秒,支持 WebSocket 时为 3600 秒。填写后,请求失败时不会自动重试');
     const proxyChecks = h('div', {className: 'row center'}, check('支持 WebSocket', websocket), check('访问时需要密钥', requireKey));
     const staticChecks = h('div', {className: 'row center'}, check('找不到文件时返回首页(单页应用)', spaFallback));
     const refresh = () => {
         const proxy = type.value === 'PROXY';
-        proxyOnly[0].hidden = proxyChecks.hidden = !proxy;
+        proxyOnly[0].hidden = proxyChecks.hidden = proxyTimeout.hidden = !proxy;
+        readTimeout.disabled = !proxy; // 隐藏的输入框不参与校验
         staticChecks.hidden = proxy;
         upstream.required = proxy;
         limitHint.textContent = (proxy && requireKey.checked ? '每个密钥单独计数' : '每个访客 IP 单独计数') + ',留空表示不限制';
@@ -219,7 +223,7 @@ function ruleEditor(rule, upstreams, remove) {
     const el = h('fieldset', null, h('legend', null, '规则'),
         h('div', {className: 'row'}, field('路径', path, null, 'grow'), field('类型', type, null, 'grow'), proxyOnly,
             button('删除', () => remove(el), 'danger')),
-        proxyChecks, staticChecks,
+        proxyChecks, proxyTimeout, staticChecks,
         h('div', {className: 'stack'}, h('div', {className: 'row'},
             field('每秒最多请求', limits.second, null, 'narrow'), field('每分钟最多请求', limits.minute, null, 'narrow'),
             field('每小时最多请求', limits.hour, null, 'narrow')), limitHint));
@@ -228,7 +232,7 @@ function ruleEditor(rule, upstreams, remove) {
         return {
             path: path.value.trim(), type: type.value,
             ...(type.value === 'PROXY'
-                ? {upstream: upstream.value, websocket: websocket.checked, requireKey: requireKey.checked}
+                ? {upstream: upstream.value, websocket: websocket.checked, requireKey: requireKey.checked, readTimeout: number(readTimeout)}
                 : {spaFallback: spaFallback.checked}),
             rateLimit: Object.values(rateLimit).some(value => value !== undefined) ? rateLimit : undefined
         };

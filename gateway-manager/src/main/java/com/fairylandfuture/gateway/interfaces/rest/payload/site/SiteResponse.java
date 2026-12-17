@@ -70,11 +70,13 @@ public class SiteResponse {
         private final Boolean requireKey;
         @Schema(description = "限流,没有设置时不返回")
         private final RateLimitPayload rateLimit;
+        @Schema(description = "等待后端返回数据的最长秒数,没有设置时不返回")
+        private final Integer readTimeout;
 
         static RuleResponse of(RuleResult rule) {
             return new RuleResponse(rule.getPath(), rule.getType(), rule.getUpstream(),
                     rule.getWebsocket(), rule.getSpaFallback(), rule.getRequireKey(),
-                    RateLimitPayload.of(rule.getRateLimit()));
+                    RateLimitPayload.of(rule.getRateLimit()), rule.getReadTimeout());
         }
     }
 }

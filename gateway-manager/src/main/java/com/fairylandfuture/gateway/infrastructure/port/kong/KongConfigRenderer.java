@@ -127,8 +127,12 @@ class KongConfigRenderer {
             case STATIC -> map.put("url",
                     "http://static:8080/" + (rule.isSpaFallback() ? "spa" : "plain") + "/" + site.getId() + "/");
         }
+        if (rule.getReadTimeout() != null) {
+            // Kong 默认重试 5 次,读超时也算失败。耗时的操作不能重复执行
+            map.put("retries", 0);
+        }
         map.put("connect_timeout", CONNECT_TIMEOUT);
-        map.put("read_timeout", timeout);
+        map.put("read_timeout", rule.getReadTimeout() == null ? timeout : rule.getReadTimeout() * 1000);
         map.put("write_timeout", timeout);
         // 每个域名单独一条路由:同一站点里可能有的域名已有证书,有的还没有
         map.put("routes", site.getDomains().stream().map(DomainName::getValue)

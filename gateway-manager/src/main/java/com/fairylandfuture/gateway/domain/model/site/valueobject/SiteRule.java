@@ -1,17 +1,20 @@
 package com.fairylandfuture.gateway.domain.model.site.valueobject;
 
 import com.fairylandfuture.gateway.common.enums.SiteRuleType;
+import com.fairylandfuture.gateway.common.exception.DomainException;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.With;
 
 /**
- * 站点的一条转发规则。upstreamId、upstreamName、websocket、requireKey 只用于 PROXY,spaFallback 只用于 STATIC。
+ * 站点的一条转发规则。upstreamId、upstreamName、websocket、requireKey、readTimeout 只用于 PROXY,spaFallback 只用于 STATIC。
  */
 @Getter
 @AllArgsConstructor(access = AccessLevel.PRIVATE)
 public final class SiteRule {
+
+    private static final int MAX_READ_TIMEOUT = 3600;
 
     private final RulePath path;
     private final SiteRuleType type;
@@ -29,12 +32,23 @@ public final class SiteRule {
      */
     @With
     private final RateLimit rateLimit;
+    /**
+     * 等待后端返回数据的最长秒数,没有设置时为 null。
+     */
+    private final Integer readTimeout;
 
     public static SiteRule proxy(RulePath path, long upstreamId, String upstreamName, boolean websocket) {
-        return new SiteRule(path, SiteRuleType.PROXY, upstreamId, upstreamName, websocket, false, false, null);
+        return new SiteRule(path, SiteRuleType.PROXY, upstreamId, upstreamName, websocket, false, false, null, null);
     }
 
     public static SiteRule staticFiles(RulePath path, boolean spaFallback) {
-        return new SiteRule(path, SiteRuleType.STATIC, null, null, false, spaFallback, false, null);
+        return new SiteRule(path, SiteRuleType.STATIC, null, null, false, spaFallback, false, null, null);
+    }
+
+    public SiteRule withReadTimeout(Integer seconds) {
+        if (seconds != null && (seconds < 1 || seconds > MAX_READ_TIMEOUT)) {
+            throw DomainException.invalid("readTimeout 应为 1 到 " + MAX_READ_TIMEOUT + " 秒:" + path);
+        }
+        return new SiteRule(path, type, upstreamId, upstreamName, websocket, spaFallback, requireKey, rateLimit, seconds);
     }
 }

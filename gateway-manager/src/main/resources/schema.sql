@@ -1,4 +1,4 @@
--- 表结构版本:2
+-- 表结构版本:3
 -- manager 每次启动都会完整执行一遍本文件,所以每条语句都必须可以重复执行(if not exists 等)。
 -- 修改表结构时不要改已有的建表语句,它们对已有的数据库不起作用。在文件末尾添加新的语句,并把第一行的版本加 1。
 -- 备份和恢复的脚本用第一行的版本判断备份能否恢复。
@@ -348,3 +348,11 @@ comment on column site_keys.secret is '完整的密钥,用 GATEWAY_MASTER_KEY �
 comment on column site_keys.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
 comment on column site_keys.created_at is '创建时间';
 comment on column site_keys.updated_at is '更新时间';
+
+-- 转发规则的读超时。
+
+alter table site_rules
+    add column if not exists read_timeout int
+        constraint site_rules_read_timeout_check check (
+            read_timeout is null or (type = 'PROXY' and read_timeout between 1 and 3600));
+comment on column site_rules.read_timeout is '等待后端返回数据的最长秒数,只用于 PROXY。为空时使用默认值:60 秒,支持 WebSocket 时 3600 秒';

@@ -143,11 +143,13 @@ public class SiteServiceApplication {
                 long upstreamId = upstreams.findIdByName(rule.getUpstream())
                         .orElseThrow(() -> DomainException.invalid("后端不存在:" + rule.getUpstream()));
                 yield SiteRule.proxy(path, upstreamId, rule.getUpstream(), Boolean.TRUE.equals(rule.getWebsocket()))
-                        .withRequireKey(Boolean.TRUE.equals(rule.getRequireKey()));
+                        .withRequireKey(Boolean.TRUE.equals(rule.getRequireKey()))
+                        .withReadTimeout(rule.getReadTimeout());
             }
             case STATIC -> {
-                if (rule.getUpstream() != null || rule.getWebsocket() != null || rule.getRequireKey() != null) {
-                    throw DomainException.invalid("STATIC 规则不能设置 upstream、websocket 和 requireKey:" + path);
+                if (rule.getUpstream() != null || rule.getWebsocket() != null || rule.getRequireKey() != null
+                        || rule.getReadTimeout() != null) {
+                    throw DomainException.invalid("STATIC 规则不能设置 upstream、websocket、requireKey 和 readTimeout:" + path);
                 }
                 yield SiteRule.staticFiles(path, Boolean.TRUE.equals(rule.getSpaFallback()));
             }

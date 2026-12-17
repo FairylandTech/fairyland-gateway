@@ -95,6 +95,20 @@ POST /api/v1/sites
   个文件,可在 [application.yml](../gateway-manager/src/main/resources/application.yml) 里调整。
 - 文件保存在 `data/sites`,由 `deploy/backup.sh` 和数据库一起备份。
 
+## 读超时
+
+Kong 把请求转发给后端后,默认最多等待 60 秒。后端需要更长时间才开始返回时,在 `PROXY` 规则上设置 `readTimeout`,单位是秒,范围是 1 到 3600:
+
+```text
+{ "path": "/api/upgrade/", "type": "PROXY", "upstream": "order-api", "readTimeout": 360 }
+```
+
+- 计算的是两次收到数据之间的间隔,不是总时长。持续有数据返回的下载不受影响。
+- 超时后访客得到 `504`。
+- **设置后,请求失败时不会自动重试。** 没有设置的规则使用 Kong 的默认值,最多重试 5 次,读超时也会重试(`POST` 和 `PATCH` 除外),后端可能重复执行同一个操作。不重试的代价是:有多个后端地址时,其中一个连接不上,请求会直接失败,不会换到另一个。
+- `websocket` 为 `true` 时,默认值是 3600 秒。同时设置了 `readTimeout` 时,以 `readTimeout` 为准。
+- 修改站点时没有传 `readTimeout`,会恢复为默认值。
+
 ## 访问控制
 
 IP 黑白名单设在站点上,限流和密钥鉴权设在每条规则上,都可以不填:

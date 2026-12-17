@@ -158,6 +158,34 @@ class KongConfigRendererTest {
     }
 
     @Test
+    void rendersReadTimeout() {
+        var site = site(12, true, List.of("example.com"),
+                SiteRule.proxy(RulePath.parse("/upgrade/"), 3, "a", false).withReadTimeout(360),
+                SiteRule.proxy(RulePath.parse("/ws/"), 3, "a", true).withReadTimeout(120),
+                SiteRule.proxy(RulePath.parse("/"), 3, "a", false));
+        assertThat(render(List.of(), List.of(site), List.of(), NO_ADMIN)).contains("""
+                - name: site-12-1
+                  host: up-3
+                  protocol: http
+                  retries: 0
+                  connect_timeout: 5000
+                  read_timeout: 360000
+                  write_timeout: 60000
+                """, """
+                  retries: 0
+                  connect_timeout: 5000
+                  read_timeout: 120000
+                  write_timeout: 3600000
+                """, """
+                - name: site-12-3
+                  host: up-3
+                  protocol: http
+                  connect_timeout: 5000
+                  read_timeout: 60000
+                """);
+    }
+
+    @Test
     void rendersProtection() {
         var site = SiteDomain.builder().id(12L).name("a").ownerId(1).domains(DomainName.parseAll(List.of("example.com")))
                 .forceHttps(true).ipAccess(IpAccess.parse(List.of("10.0.0.0/8"), List.of("10.0.0.9", "2001:db8::/32")))

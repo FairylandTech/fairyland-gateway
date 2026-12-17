@@ -42,5 +42,6 @@ public class SiteCommand {
         private final Boolean spaFallback;
         private final Boolean requireKey;
         private final RateLimitSetting rateLimit;
+        private final Integer readTimeout;
     }
 }

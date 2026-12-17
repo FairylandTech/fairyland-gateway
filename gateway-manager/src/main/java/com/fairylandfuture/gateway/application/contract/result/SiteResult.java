@@ -40,7 +40,7 @@ public class SiteResult {
     }
 
     /**
-     * 不适用于该类型的字段为 null。不限流时 rateLimit 为 null。
+     * 不适用于该类型的字段为 null。不限流时 rateLimit 为 null,没有设置读超时时 readTimeout 为 null。
      */
     @Getter
     @AllArgsConstructor
@@ -53,12 +53,13 @@ public class SiteResult {
         private final Boolean spaFallback;
         private final Boolean requireKey;
         private final RateLimitSetting rateLimit;
+        private final Integer readTimeout;
 
         private static RuleResult of(SiteRule rule) {
             boolean proxy = rule.getType() == SiteRuleType.PROXY;
             return new RuleResult(rule.getPath().getValue(), rule.getType(), rule.getUpstreamName(),
                     proxy ? rule.isWebsocket() : null, proxy ? null : rule.isSpaFallback(),
-                    proxy ? rule.isRequireKey() : null, toSetting(rule.getRateLimit()));
+                    proxy ? rule.isRequireKey() : null, toSetting(rule.getRateLimit()), rule.getReadTimeout());
         }
 
         private static RateLimitSetting toSetting(RateLimit limit) {

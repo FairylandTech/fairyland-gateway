@@ -43,6 +43,23 @@ class SchemaTest extends IntegrationTest {
                 .containsExactly("a.example.com");
     }
 
+    /**
+     * 从没有读超时的版本升级,已有的两种规则都要能通过新的约束。
+     */
+    @Test
+    void addsReadTimeoutToExistingRules() {
+        createUpstream("a", "a:80");
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", """
+                {"name":"a","domains":["a.example.com"],"rules":[
+                  {"path":"/","type":"STATIC"},{"path":"/api/","type":"PROXY","upstream":"a"}]}""")).hasStatus(201);
+        jdbc.sql("alter table site_rules drop column read_timeout").update();
+
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
+
+        assertThat(jdbc.sql("select count(*) from site_rules where read_timeout is null").query(Integer.class).single())
+                .isEqualTo(2);
+    }
+
     @Test
     void dataObjectsMatchTables() {
         List<TableInfo> mapped = TableInfoHelper.getTableInfos();

@@ -68,7 +68,7 @@ class SiteRepositoryImpl implements SiteRepository {
             case PROXY -> SiteRule.proxy(path, row.getUpstreamId(), row.getUpstreamName(), row.getWebsocket());
             case STATIC -> SiteRule.staticFiles(path, row.getSpaFallback());
         };
-        return rule.withRequireKey(row.getRequireKey())
+        return rule.withRequireKey(row.getRequireKey()).withReadTimeout(row.getReadTimeout())
                 .withRateLimit(RateLimit.restore(row.getLimitSecond(), row.getLimitMinute(), row.getLimitHour()));
     }
 
@@ -170,6 +170,7 @@ class SiteRepositoryImpl implements SiteRepository {
             row.setWebsocket(rule.isWebsocket());
             row.setSpaFallback(rule.isSpaFallback());
             row.setRequireKey(rule.isRequireKey());
+            row.setReadTimeout(rule.getReadTimeout());
             if (rule.getRateLimit() != null) {
                 row.setLimitSecond(rule.getRateLimit().getSecond());
                 row.setLimitMinute(rule.getRateLimit().getMinute());

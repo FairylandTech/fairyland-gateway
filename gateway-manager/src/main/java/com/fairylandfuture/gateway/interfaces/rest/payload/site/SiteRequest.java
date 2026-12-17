@@ -70,7 +70,7 @@ public class SiteRequest {
     }
 
     /**
-     * upstream、websocket 和 requireKey 只用于 PROXY,spaFallback 只用于 STATIC。rateLimit 不传时不限流。
+     * upstream、websocket、requireKey 和 readTimeout 只用于 PROXY,spaFallback 只用于 STATIC。rateLimit 不传时不限流。
      */
     @Getter
     @Setter
@@ -93,11 +93,14 @@ public class SiteRequest {
         @Valid
         @Schema(description = "限流,不传时不限制。requireKey 为 true 时按访问密钥计数,否则按访客 IP 计数")
         private RateLimitPayload rateLimit;
+        @Schema(description = "等待后端返回数据的最长秒数,1 到 3600,只用于 PROXY。不传时为 60,websocket 为 true 时为 3600。"
+                + "设置后,请求失败时不会自动重试", example = "360")
+        private Integer readTimeout;
 
         private RuleCommand toCommand() {
             return RuleCommand.builder().path(path).type(type).upstream(upstream).websocket(websocket)
                     .spaFallback(spaFallback).requireKey(requireKey)
-                    .rateLimit(rateLimit == null ? null : rateLimit.toSetting()).build();
+                    .rateLimit(rateLimit == null ? null : rateLimit.toSetting()).readTimeout(readTimeout).build();
         }
     }
 }
