@@ -94,7 +94,7 @@ public abstract class IntegrationTest {
 
     @BeforeEach
     void reset() throws IOException {
-        jdbc.sql("truncate sites, upstreams, acme_accounts, acme_challenges restart identity cascade").update();
+        jdbc.sql("truncate sites, upstreams, acme_accounts, acme_challenges, retained_certificates restart identity cascade").update();
         jdbc.sql("delete from users where id > 1").update();
         jdbc.sql("truncate audit_logs, api_keys restart identity").update();
         kong.reset();

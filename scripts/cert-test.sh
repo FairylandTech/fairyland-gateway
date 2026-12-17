@@ -46,6 +46,16 @@ check "记录失败原因" "$(wait_for 60 "\"domain\":\"$BAD\",\"state\":\"FAILE
 check "仍然可以用 HTTP 访问" "$(web http "$BAD")" "Welcome to nginx"
 check "15 分钟内不能手动重试" "$(api POST "/sites/$SITE_ID/certificates/retry")" HTTP=409
 
+check "单个域名也有 15 分钟的间隔" "$(api POST "/sites/$SITE_ID/certificates/$BAD/retry")" '"errorCode":"RETRY_COOLDOWN"'
+check "返回可以重试的时间" "$(api POST "/sites/$SITE_ID/certificates/$BAD/retry")" '"retryAt":"20'
+
+echo "移除域名后保留证书"
+check "移除域名" "$(api DELETE "/sites/$SITE_ID/domains/$GOOD")" HTTP=204
+check "移除后不能访问" "$(wait_for 10 'no Route matched' web http "$GOOD")" "no Route matched"
+check "重新绑定" "$(api POST "/sites/$SITE_ID/domains" "{\"domains\":[\"$GOOD\"]}")" '"status":"added"'
+check "重新绑定后 HTTPS 立即可用" "$(wait_for 10 'Welcome to nginx' web https "$GOOD")" "Welcome to nginx"
+check "使用原来的证书" "$(cert_info)" "$first"
+
 echo "续期"
 ( while [[ ! -f stop ]]; do web https "$GOOD" -o /dev/null -w '%{http_code}\n'; done > requests.log 2>&1 ) & requests=$!
 docker compose exec -T postgres psql -q -U gateway -d gateway \

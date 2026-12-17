@@ -1,7 +1,9 @@
 package com.fairylandfuture.gateway.application.service;
 
+import com.fairylandfuture.gateway.application.contract.result.PublishedRelease;
 import com.fairylandfuture.gateway.application.contract.result.ReleaseResult;
 import com.fairylandfuture.gateway.application.port.AuditNotes;
+import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import com.fairylandfuture.gateway.domain.model.release.ReleaseDomain;
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
@@ -20,6 +22,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.IntSupplier;
 
 /**
@@ -37,33 +42,43 @@ public class ReleaseServiceApplication {
     private final RetentionPolicy retention;
     private final AuditNotes audit;
 
-    private static DomainException siteNotFound(long siteId) {
-        return DomainException.notFound("站点不存在:" + siteId);
-    }
-
     public List<ReleaseResult> list(long siteId) {
         site(siteId);
         return releases.findAll(siteId).stream().map(ReleaseResult::of).toList();
     }
 
     /**
-     * 上传并立即生效。
+     * 上传并立即生效。内容与正在使用的版本相同时不新建版本,所以可以安全重试。
      */
-    public ReleaseResult publish(long siteId, InputStream upload) throws IOException {
+    public PublishedRelease publish(long siteId, InputStream upload) throws IOException {
         if (!site(siteId).hasStaticRule()) {
-            throw DomainException.conflict("站点没有 STATIC 规则,发布后也无法访问。请先添加规则");
+            throw DomainException.conflict(ErrorCode.STATIC_RULE_REQUIRED,
+                    "站点没有 STATIC 规则,发布后也无法访问。请先添加规则", Map.of());
         }
         // 上传和解压可能很慢,放在事务外面
         try (StagedRelease staged = storage.stage(upload)) {
+            AtomicBoolean created = new AtomicBoolean();
             ReleaseDomain published = switchRelease(siteId, () -> {
-                int number = releases.findAll(siteId).stream().mapToInt(ReleaseDomain::getNumber).max().orElse(0) + 1;
+                List<ReleaseDomain> existing = releases.findAll(siteId);
+                Optional<ReleaseDomain> same = existing.stream().filter(release -> release.isCurrent()
+                        && release.getSha256().equals(staged.getSha256())
+                        && storage.exists(siteId, release.getNumber())).findFirst();
+                if (same.isPresent()) {
+                    return same.get().getNumber();
+                }
+                created.set(true);
+                int number = existing.stream().mapToInt(ReleaseDomain::getNumber).max().orElse(0) + 1;
                 storage.install(staged, siteId, number);
                 releases.add(siteId, number, staged);
                 return number;
             });
+            if (!created.get()) {
+                log.info("站点 {} 上传的内容与正在使用的版本 {} 相同,没有新建版本", siteId, published.getNumber());
+                return new PublishedRelease(ReleaseResult.of(published), false);
+            }
             log.info("站点 {} 已发布版本 {},共 {} 个文件", siteId, published.getNumber(), published.getFileCount());
             prune(siteId);
-            return ReleaseResult.of(published);
+            return new PublishedRelease(ReleaseResult.of(published), true);
         }
     }
 
@@ -73,7 +88,7 @@ public class ReleaseServiceApplication {
     public ReleaseResult activate(long siteId, int number) {
         ReleaseDomain activated = switchRelease(siteId, () -> {
             if (releases.findAll(siteId).stream().noneMatch(release -> release.getNumber() == number)) {
-                throw DomainException.notFound("版本不存在:" + number);
+                throw DomainException.notFound(ErrorCode.RELEASE_NOT_FOUND, "版本不存在:" + number);
             }
             return number;
         });
@@ -88,7 +103,7 @@ public class ReleaseServiceApplication {
         try {
             return transaction.execute(status -> {
                 if (!releases.lockSite(siteId)) {
-                    throw siteNotFound(siteId);
+                    throw DomainException.siteNotFound(siteId);
                 }
                 int number = supplier.getAsInt();
                 releases.setCurrent(siteId, number);
@@ -143,6 +158,6 @@ public class ReleaseServiceApplication {
     }
 
     private SiteDomain site(long siteId) {
-        return sites.findById(siteId).orElseThrow(() -> siteNotFound(siteId));
+        return sites.findById(siteId).orElseThrow(() -> DomainException.siteNotFound(siteId));
     }
 }

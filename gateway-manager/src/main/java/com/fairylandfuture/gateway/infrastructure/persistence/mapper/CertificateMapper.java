@@ -10,13 +10,19 @@ import java.util.List;
 public interface CertificateMapper extends BaseMapper<CertificateDO> {
 
     @Select("""
-            select d.domain, c.expires_at, c.next_attempt_at, c.last_error
+            select d.domain, c.expires_at, c.next_attempt_at, c.last_error, c.last_attempt_at, c.waiting_dns
             from site_domains d left join certificates c on c.domain = d.domain
             where d.site_id = #{siteId} order by d.position""")
     List<CertificateDO> selectStatuses(long siteId);
 
+    /**
+     * 跳过正在被移除的域名,否则外键检查会失败,影响同一轮里的其他域名。移除被撤销时,下一轮再处理。
+     */
     @Insert("""
-            insert into certificates (domain, site_domain) select domain, domain from site_domains
+            insert into certificates (domain, site_domain)
+            select d.domain, d.domain from site_domains d
+            where not exists (select 1 from certificates c where c.domain = d.domain)
+            for key share of d skip locked
             on conflict do nothing""")
     void insertMissing();
 
@@ -38,9 +44,11 @@ public interface CertificateMapper extends BaseMapper<CertificateDO> {
     List<String> selectDue(String directory);
 
     @Update("""
-            update certificates set last_attempt_at = now(), next_attempt_at = #{nextAttempt}, updated_at = now()
+            update certificates
+            set last_attempt_at = now(), next_attempt_at = #{nextAttempt}, waiting_dns = false,
+                last_error = case when waiting_dns then null else last_error end, updated_at = now()
             where domain = #{domain}""")
-    void markAttempt(@Param("domain") String domain, @Param("nextAttempt") Instant nextAttempt);
+    int markAttempt(@Param("domain") String domain, @Param("nextAttempt") Instant nextAttempt);
 
     @Update("""
             update certificates
@@ -56,6 +64,13 @@ public interface CertificateMapper extends BaseMapper<CertificateDO> {
             where domain = #{domain}""")
     void updateFailure(@Param("domain") String domain, @Param("error") String error,
                        @Param("nextAttempt") Instant nextAttempt);
+
+    @Update("""
+            update certificates
+            set waiting_dns = true, last_error = #{problem}, next_attempt_at = #{nextCheck}, updated_at = now()
+            where domain = #{domain}""")
+    void updateWaitingDns(@Param("domain") String domain, @Param("problem") String problem,
+                          @Param("nextCheck") Instant nextCheck);
 
     /**
      * renewAt 为 null 时保持原来的时间。

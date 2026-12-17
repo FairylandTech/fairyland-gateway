@@ -25,6 +25,7 @@ import java.util.Map;
 import java.util.Optional;
 
 import static java.util.stream.Collectors.groupingBy;
+import static java.util.stream.Collectors.toMap;
 
 @Repository
 @RequiredArgsConstructor
@@ -41,6 +42,7 @@ class SiteRepositoryImpl implements SiteRepository {
         row.setName(site.getName());
         row.setOwnerId(site.getOwnerId());
         row.setForceHttps(site.isForceHttps());
+        row.setExternalRef(site.getExternalRef());
         return row;
     }
 
@@ -56,6 +58,7 @@ class SiteRepositoryImpl implements SiteRepository {
                 .ipAccess(IpAccess.restore(cidrs(ipRules, IpRuleAction.ALLOW), cidrs(ipRules, IpRuleAction.DENY)))
                 .rules(rules.stream().map(SiteRepositoryImpl::toDomain).toList())
                 .currentRelease(row.getCurrentRelease())
+                .externalRef(row.getExternalRef())
                 .enabled(row.getEnabled())
                 .createdAt(row.getCreatedAt())
                 .updatedAt(row.getUpdatedAt())
@@ -68,12 +71,17 @@ class SiteRepositoryImpl implements SiteRepository {
             case PROXY -> SiteRule.proxy(path, row.getUpstreamId(), row.getUpstreamName(), row.getWebsocket());
             case STATIC -> SiteRule.staticFiles(path, row.getSpaFallback());
         };
-        return rule.withRequireKey(row.getRequireKey())
+        return rule.withRequireKey(row.getRequireKey()).withReadTimeout(row.getReadTimeout())
+                .withStripPrefix(row.getStripPrefix())
                 .withRateLimit(RateLimit.restore(row.getLimitSecond(), row.getLimitMinute(), row.getLimitHour()));
     }
 
     private static List<String> cidrs(List<SiteIpRuleDO> rows, IpRuleAction action) {
         return rows.stream().filter(row -> row.getAction() == action).map(SiteIpRuleDO::getCidr).toList();
+    }
+
+    private static String[] array(List<DomainName> names) {
+        return names.stream().map(DomainName::getValue).toArray(String[]::new);
     }
 
     private static List<String> values(List<DomainName> names) {
@@ -122,6 +130,19 @@ class SiteRepositoryImpl implements SiteRepository {
     }
 
     @Override
+    public Optional<Long> findIdByExternalRef(long ownerId, String externalRef) {
+        return Optional.ofNullable(sites.selectOne(Wrappers.<SiteDO>lambdaQuery()
+                .eq(SiteDO::getOwnerId, ownerId).eq(SiteDO::getExternalRef, externalRef))).map(SiteDO::getId);
+    }
+
+    @Override
+    public Map<DomainName, Long> findSiteIds(List<DomainName> names) {
+        return names.isEmpty() ? Map.of() : domains.selectList(Wrappers.<SiteHostDO>lambdaQuery()
+                        .in(SiteHostDO::getDomain, values(names))).stream()
+                .collect(toMap(row -> DomainName.restore(row.getDomain()), SiteHostDO::getSiteId));
+    }
+
+    @Override
     public Optional<String> findNameByDomain(DomainName domain) {
         return Optional.ofNullable(sites.selectNameByDomain(domain.getValue()));
     }
@@ -151,14 +172,28 @@ class SiteRepositoryImpl implements SiteRepository {
         sites.deleteById(id);
     }
 
+    @Override
+    public void addDomains(long siteId, List<DomainName> added) {
+        domains.upsertAll(siteId, domains.selectNextPosition(siteId), array(added));
+        sites.touch(siteId);
+    }
+
+    @Override
+    public void removeDomain(long siteId, DomainName domain) {
+        domains.delete(Wrappers.<SiteHostDO>lambdaQuery()
+                .eq(SiteHostDO::getSiteId, siteId).eq(SiteHostDO::getDomain, domain.getValue()));
+        sites.touch(siteId);
+    }
+
+    @Override
+    public void moveDomains(List<DomainName> moved, long fromSiteId, long toSiteId) {
+        domains.move(fromSiteId, toSiteId, domains.selectNextPosition(toSiteId), array(moved));
+        sites.touch(fromSiteId);
+        sites.touch(toSiteId);
+    }
+
     private void saveChildren(long siteId, SiteDomain site) {
-        for (int i = 0; i < site.getDomains().size(); i++) {
-            SiteHostDO row = new SiteHostDO();
-            row.setDomain(site.getDomains().get(i).getValue());
-            row.setSiteId(siteId);
-            row.setPosition(i);
-            domains.upsert(row);
-        }
+        domains.upsertAll(siteId, 0, array(site.getDomains()));
         for (int i = 0; i < site.getRules().size(); i++) {
             SiteRule rule = site.getRules().get(i);
             SiteRuleDO row = new SiteRuleDO();
@@ -170,6 +205,8 @@ class SiteRepositoryImpl implements SiteRepository {
             row.setWebsocket(rule.isWebsocket());
             row.setSpaFallback(rule.isSpaFallback());
             row.setRequireKey(rule.isRequireKey());
+            row.setReadTimeout(rule.getReadTimeout());
+            row.setStripPrefix(rule.isStripPrefix());
             if (rule.getRateLimit() != null) {
                 row.setLimitSecond(rule.getRateLimit().getSecond());
                 row.setLimitMinute(rule.getRateLimit().getMinute());

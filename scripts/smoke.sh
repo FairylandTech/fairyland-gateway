@@ -89,6 +89,33 @@ check "不提供 .env 等隐藏文件" "$(site /.env)" HTTP=404
 check "发布新版本后立即生效" "$(upload "$ZIP_2" >/dev/null; site)" "smoke release-2"
 check "回滚后立即生效" "$(api POST "/sites/$SITE_ID/releases/1/activate" >/dev/null; site)" "smoke release-1"
 
+rules() { # rules <规则>,替换站点的全部规则
+  api PUT "/sites/$SITE_ID" "{\"name\":\"smoke-test\",\"domains\":[\"$DOMAIN\"],\"rules\":[$1]}"
+}
+wait_path() { # wait_path <路径> <预期内容> [curl 参数…],等待最多 20 秒
+  local i body
+  for i in {1..40}; do body=$(site "$1" "${@:3}"); [[ $body == *"$2"* ]] && break; sleep 0.5; done
+  echo "$body"
+}
+for path in /aaaa /aaaa/; do
+  check "静态规则的路径改为 $path" "$(rules "{\"path\":\"$path\",\"type\":\"STATIC\"}")" HTTP=200
+  check "$path:查找文件时去掉前缀" "$(wait_path /aaaa/assets/app.js js-1)" "js-1"
+  check "$path:返回 index.html" "$(site /aaaa/)" "smoke release-1"
+  check "$path:缺少末尾的 / 时跳转" "$(site '/aaaa?a=1&b=%2F' -o /dev/null -D -)" "ocation: /aaaa/?a=1&b=%2F"
+  for p in /aaaax / /other /aaaa/none /aaaa/assets/; do check "$path:$p 返回 404" "$(site "$p")" HTTP=404; done
+done
+check "PROXY 规则的路径改为 /index" "$(rules '{"path":"/index","type":"PROXY","upstream":"smoke-test"},{"path":"/index.html","type":"PROXY","upstream":"smoke-test"}')" HTTP=200
+check "匹配完整的路径" "$(wait_path /index.html 'Welcome to nginx')" "Welcome to nginx"
+check "不匹配只有开头相同的路径" "$(site /index.htm)" "no Route matched"
+check "增加域名" "$(api POST "/sites/$SITE_ID/domains" "{\"domains\":[\"2.$DOMAIN\",\"$DOMAIN\",\"bad_name\"]}")" '"status":"added"'
+second() { curl -sS -m 10 -H "Host: 2.$DOMAIN" -w ' HTTP=%{http_code}' "http://127.0.0.1:${HTTP_PORT:-80}/index.html" 2>&1; }
+for _ in {1..40}; do r=$(second); [[ $r == *HTTP=200* ]] && break; sleep 0.5; done
+check "增加的域名可以访问" "$r" "Welcome to nginx"
+check "移除域名" "$(api DELETE "/sites/$SITE_ID/domains/2.$DOMAIN")" HTTP=204
+for _ in {1..40}; do r=$(second); [[ $r == *HTTP=404* ]] && break; sleep 0.5; done
+check "移除的域名不能访问" "$r" HTTP=404
+check "其他域名不受影响" "$(site /index.html)" "Welcome to nginx"
+
 r=$(api DELETE "/sites/$SITE_ID"); check "删除站点" "$r" HTTP=204; [[ $r == *HTTP=204* ]] && SITE_ID=
 check "删除后域名不再可用" "$(wait_site HTTP=404)" HTTP=404
 

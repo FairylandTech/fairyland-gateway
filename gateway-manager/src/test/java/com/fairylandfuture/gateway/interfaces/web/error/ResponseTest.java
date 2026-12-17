@@ -1,5 +1,6 @@
 package com.fairylandfuture.gateway.interfaces.web.error;
 
+import com.fairylandfuture.gateway.FakeKong.Mode;
 import com.fairylandfuture.gateway.IntegrationTest;
 import com.fairylandfuture.gateway.common.trace.Trace;
 import com.fairylandfuture.gateway.interfaces.web.trace.TraceFilter;
@@ -28,7 +29,9 @@ class ResponseTest extends IntegrationTest {
         assertThat(result).hasStatus(status).hasContentTypeCompatibleWith(MediaType.APPLICATION_JSON);
         Map<String, Object> body = JsonPath.read(
                 new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8), "$");
-        assertThat(body).containsOnlyKeys("code", "message", "data", "traceId")
+        // 成功时的字段与以前相同,出错时增加 errorCode
+        assertThat(body).containsOnlyKeys(status < 300 ? List.of("code", "message", "data", "traceId")
+                        : List.of("code", "message", "data", "traceId", "errorCode"))
                 .containsEntry("code", status)
                 .containsEntry("traceId", result.getResponse().getHeader(TraceFilter.HEADER));
         assertThat((String) body.get("message")).isNotBlank().contains(message);
@@ -65,6 +68,26 @@ class ResponseTest extends IntegrationTest {
         assertThat(verify(call(HttpMethod.GET, "/api/v1/upstreams/x", null), 400, "")).isNull();
         assertThat(verify(call(HttpMethod.GET, "/api/v1/missing", null), 404, "")).isNull();
         assertThat(verify(call(HttpMethod.PATCH, "/api/v1/upstreams", null), 405, "")).isNull();
+    }
+
+    @Test
+    void errorsHaveStableCodes() {
+        createUpstream("a", "a:80");
+        createSite("a.example.com", "/", "a");
+        assertThat(call(HttpMethod.GET, "/api/v1/sites/9", null)).bodyText().contains("\"errorCode\":\"SITE_NOT_FOUND\"");
+        assertThat(createSite("a.example.com", "/", "a")).bodyJson().isLenientlyEqualTo("""
+                {"code":409,"data":null,"errorCode":"DOMAIN_CONFLICT","details":{"domains":["a.example.com"]}}""");
+        assertThat(createSite("bad_name.com", "/", "a")).bodyJson().isLenientlyEqualTo("""
+                {"code":422,"errorCode":"DOMAIN_INVALID","details":{"domains":["bad_name.com"]}}""");
+        assertThat(createSite("b.example.com", "/", "missing")).bodyJson().isLenientlyEqualTo("""
+                {"code":422,"errorCode":"UPSTREAM_NOT_FOUND","details":{"upstream":"missing"}}""");
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", "{bad")).bodyText().contains("\"BAD_REQUEST\"");
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", "{}")).bodyText().contains("\"VALIDATION_FAILED\"");
+        assertThat(callAs("wrong", HttpMethod.GET, "/api/v1/me", null)).bodyText().contains("\"UNAUTHORIZED\"");
+        kong.mode = Mode.ERROR;
+        assertThat(createSite("b.example.com", "/", "a")).bodyText().contains("\"KONG_UNAVAILABLE\"");
+        kong.mode = Mode.REJECT;
+        assertThat(createSite("b.example.com", "/", "a")).bodyText().contains("\"KONG_REJECTED\"");
     }
 
     @Test

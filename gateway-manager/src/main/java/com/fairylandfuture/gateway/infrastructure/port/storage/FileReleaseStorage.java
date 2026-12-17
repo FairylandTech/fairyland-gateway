@@ -1,5 +1,6 @@
 package com.fairylandfuture.gateway.infrastructure.port.storage;
 
+import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import com.fairylandfuture.gateway.common.support.Hashes;
 import com.fairylandfuture.gateway.domain.port.ReleaseStorage;
@@ -26,6 +27,7 @@ import java.nio.file.attribute.PosixFilePermissions;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Map;
 import java.util.stream.Stream;
 
 /**
@@ -106,6 +108,11 @@ class FileReleaseStorage implements ReleaseStorage {
         }
     }
 
+    @Override
+    public boolean exists(long siteId, int number) {
+        return Files.isDirectory(release(siteId, number));
+    }
+
     /**
      * 替换链接是原子操作。
      */
@@ -114,7 +121,7 @@ class FileReleaseStorage implements ReleaseStorage {
         Path current = site(siteId).resolve("current");
         Path target = Path.of("releases", String.valueOf(number));
         try {
-            if (!Files.isDirectory(release(siteId, number))) {
+            if (!exists(siteId, number)) {
                 throw new IOException("版本目录不存在:" + release(siteId, number));
             }
             if (Files.isSymbolicLink(current) && Files.readSymbolicLink(current).equals(target)) {
@@ -177,7 +184,8 @@ class FileReleaseStorage implements ReleaseStorage {
             while ((read = in.read(buffer)) > 0) {
                 size += read;
                 if (size > maxUpload.toBytes()) {
-                    throw DomainException.tooLarge("zip 超过 " + maxUpload.toMegabytes() + " MB");
+                    throw DomainException.tooLarge(ErrorCode.PACKAGE_TOO_LARGE,
+                            "zip 超过 " + maxUpload.toMegabytes() + " MB", Map.of("maxUploadBytes", maxUpload.toBytes()));
                 }
                 out.write(buffer, 0, read);
             }

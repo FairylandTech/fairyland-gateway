@@ -43,6 +43,51 @@ class SchemaTest extends IntegrationTest {
                 .containsExactly("a.example.com");
     }
 
+    /**
+     * 从没有读超时的版本升级,已有的两种规则都要能通过新的约束。
+     */
+    @Test
+    void addsReadTimeoutToExistingRules() {
+        createUpstream("a", "a:80");
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", """
+                {"name":"a","domains":["a.example.com"],"rules":[
+                  {"path":"/","type":"STATIC"},{"path":"/api/","type":"PROXY","upstream":"a"}]}""")).hasStatus(201);
+        jdbc.sql("alter table site_rules drop column read_timeout").update();
+
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
+
+        assertThat(jdbc.sql("select count(*) from site_rules where read_timeout is null").query(Integer.class).single())
+                .isEqualTo(2);
+    }
+
+    /**
+     * 从 0.2.1 升级:已有的静态规则仍按原来的路径查找文件,旧的调用方修改站点也不会改变它。
+     */
+    @Test
+    void oldStaticRulesKeepTheirFilePaths() {
+        String site = """
+                {"name":"a","domains":["a.example.com"],"rules":[
+                  {"path":"/","type":"STATIC"},{"path":"/docs/","type":"STATIC"}%s]}""";
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", site.formatted(""))).hasStatus(201).bodyText()
+                .doesNotContain("\"stripPrefix\":false");
+        jdbc.sql("alter table site_rules drop column strip_prefix").update();
+        jdbc.sql("alter table sites drop column external_ref").update();
+        jdbc.sql("alter table certificates drop column waiting_dns").update();
+        jdbc.sql("drop table retained_certificates").update();
+
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
+        reconcile();
+        assertThat(kong.config).doesNotContain("strip_path: true", "-slash");
+
+        assertThat(call(HttpMethod.PUT, "/api/v1/sites/1", site.formatted(",{\"path\":\"/new/\",\"type\":\"STATIC\"}")))
+                .hasStatusOk().bodyJson().isLenientlyEqualTo("""
+                        {"data":{"rules":[{"path":"/"},{"path":"/docs/","stripPrefix":false},
+                                          {"path":"/new/","stripPrefix":true}]}}""");
+        assertThat(call(HttpMethod.PUT, "/api/v1/sites/1", """
+                {"name":"a","domains":["a.example.com"],"rules":[{"path":"/docs","type":"STATIC","stripPrefix":true}]}"""))
+                .hasStatusOk().bodyText().contains("\"stripPrefix\":true");
+    }
+
     @Test
     void dataObjectsMatchTables() {
         List<TableInfo> mapped = TableInfoHelper.getTableInfos();

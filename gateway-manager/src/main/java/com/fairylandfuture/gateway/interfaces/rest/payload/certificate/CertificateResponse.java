@@ -23,7 +23,8 @@ public class CertificateResponse {
     private final Instant expiresAt;
     @Schema(description = "下次申请或续期的时间")
     private final Instant nextAttemptAt;
-    @Schema(description = "最近一次失败的原因。state 是 ACTIVE 时有值,表示续期失败,旧证书仍在使用")
+    @Schema(description = "最近一次失败的原因。state 是 ACTIVE 时有值,表示续期失败,旧证书仍在使用。"
+            + "state 是 PENDING 时有值,表示域名还没有解析到本网关,内容是实际的地址和期望的地址,每 5 分钟重新检查一次")
     private final String lastError;
 
     public static CertificateResponse of(CertificateResult status) {

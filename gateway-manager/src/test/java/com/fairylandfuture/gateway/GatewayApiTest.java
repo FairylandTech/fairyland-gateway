@@ -64,6 +64,39 @@ class GatewayApiTest extends IntegrationTest {
     }
 
     @Test
+    void savesAndClearsReadTimeout() {
+        createUpstream("a", "a:80");
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", siteWithReadTimeout("\"PROXY\",\"upstream\":\"a\"", 360)))
+                .hasStatus(201).bodyJson().isLenientlyEqualTo("{\"data\":{\"rules\":[{\"readTimeout\":360}]}}");
+        assertThat(kong.config).contains("retries: 0", "read_timeout: 360000");
+        reconcile();
+        assertThat(kong.loads).as("从数据库读出的结果一致,不重复下发").isEqualTo(2);
+
+        assertThat(call(HttpMethod.PUT, "/api/v1/sites/1", site("a.example.com", "/", "a"))).hasStatusOk()
+                .bodyText().doesNotContain("readTimeout");
+        assertThat(kong.config).contains("read_timeout: 60000").doesNotContain("retries");
+    }
+
+    @Test
+    void rejectsInvalidReadTimeout() {
+        createUpstream("a", "a:80");
+        for (int seconds : new int[]{-1, 0, 3601}) {
+            assertThat(call(HttpMethod.POST, "/api/v1/sites",
+                    siteWithReadTimeout("\"PROXY\",\"upstream\":\"a\"", seconds)))
+                    .hasStatus(422).bodyText().contains("readTimeout");
+        }
+        assertThat(call(HttpMethod.POST, "/api/v1/sites", siteWithReadTimeout("\"STATIC\"", 60)))
+                .hasStatus(422).bodyText().contains("readTimeout");
+        assertThat(count("sites")).isZero();
+    }
+
+    private static String siteWithReadTimeout(String type, int seconds) {
+        return """
+                {"name":"a","domains":["a.example.com"],
+                 "rules":[{"path":"/","type":%s,"readTimeout":%d}]}""".formatted(type, seconds);
+    }
+
+    @Test
     void deletesSiteThenUpstream() {
         createUpstream("a", "a:80");
         createSite("a.example.com", "/", "a");

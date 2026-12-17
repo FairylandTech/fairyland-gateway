@@ -57,7 +57,7 @@ public class SiteKeyServiceApplication {
 
     private void checkSite(long siteId) {
         if (sites.findById(siteId).isEmpty()) {
-            throw DomainException.notFound("站点不存在:" + siteId);
+            throw DomainException.siteNotFound(siteId);
         }
     }
 

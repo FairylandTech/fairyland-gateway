@@ -9,8 +9,9 @@ set -euo pipefail
 die() { echo "错误:$*" >&2; exit 1; }
 usage="用法:./start.sh <数据根目录> [manager 版本],例如 ./start.sh /srv/gateway v0.2.0"
 [[ $# -ge 1 && $# -le 2 ]] || die "$usage"
-data_dir=$1 version=${2:-}
-while [[ $data_dir == */ ]]; do data_dir=${data_dir%/}; done
+# 合并连续的 /,去掉末尾的 /。HOME 以 / 结尾时,~/data 会展开成带 // 的路径
+clean_path() { local p; p=$(printf '%s' "$1" | tr -s /); printf '%s' "${p%/}"; }
+data_dir=$(clean_path "$1") version=${2:-}
 [[ $data_dir =~ ^/[A-Za-z0-9._/-]+$ && ! $data_dir =~ (^|/)\.\.?(/|$) ]] ||
   die "数据根目录要用绝对路径,只能包含字母、数字和 . _ - /,不能是根目录 /,也不能包含 . 或 .. 目录。$usage"
 [[ -z $version || $version =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "manager 版本的格式不正确:$version"
@@ -37,7 +38,7 @@ set_if_empty() { [[ -n $(env_value "$1") ]] || set_env "$1" "$2"; }
 # 换一个目录会连到空数据库,已有的网站都会失效,所以不能只靠参数切换
 if [[ -f .env ]]; then
   current=$(env_value DATA_DIR)
-  [[ -z $current || $current == "$data_dir" ]] ||
+  [[ -z $current || $(clean_path "$current") == "$data_dir" ]] ||
     die "现在的数据在 $current,与参数 $data_dir 不同。要搬迁数据时,先停止网关并移动目录,再修改 .env 里的 DATA_DIR"
 else
   # 新生成的密码和主密钥与已有的数据库不匹配

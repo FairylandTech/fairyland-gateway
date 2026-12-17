@@ -62,6 +62,7 @@ public class FakeAcme {
     public volatile Instant renewalStart;
     public volatile Instant renewalEnd;
     public volatile boolean rateLimited;
+    public volatile Duration retryAfter;
     public volatile boolean rejectReplaces;
     public volatile int issued;
     FakeAcme() throws IOException {
@@ -113,6 +114,7 @@ public class FakeAcme {
         renewalStart = Instant.now().plus(Duration.ofDays(59));
         renewalEnd = Instant.now().plus(Duration.ofDays(61));
         rateLimited = false;
+        retryAfter = Duration.ofDays(2);
         rejectReplaces = false;
         issued = 0;
     }
@@ -187,7 +189,7 @@ public class FakeAcme {
 
     private void newOrder(HttpExchange exchange, String account, JsonNode body) throws IOException {
         if (rateLimited) {
-            throw new Problem(429, "rateLimited", "too many certificates", Map.of("Retry-After", "172800"));
+            throw new Problem(429, "rateLimited", "too many certificates", Map.of("Retry-After", String.valueOf(retryAfter.toSeconds())));
         }
         if (body.has("replaces")) {
             if (rejectReplaces) {

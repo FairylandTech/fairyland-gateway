@@ -27,7 +27,11 @@ public interface SiteMapper extends BaseMapper<SiteDO> {
     Long selectIdForUpdate(long id);
 
     @Update("""
-            update sites set name = #{name}, owner_id = #{ownerId}, force_https = #{forceHttps}, updated_at = now()
+            update sites set name = #{name}, owner_id = #{ownerId}, force_https = #{forceHttps},
+                external_ref = #{externalRef,jdbcType=VARCHAR}, updated_at = now()
             where id = #{id}""")
     void updateDefinition(SiteDO site);
+
+    @Update("update sites set updated_at = now() where id = #{id}")
+    void touch(long id);
 }

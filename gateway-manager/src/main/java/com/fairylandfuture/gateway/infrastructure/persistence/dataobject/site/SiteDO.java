@@ -24,4 +24,6 @@ public class SiteDO extends BaseDO {
     private Boolean forceHttps;
     @TableField("current_release")
     private Integer currentRelease;
+    @TableField("external_ref")
+    private String externalRef;
 }

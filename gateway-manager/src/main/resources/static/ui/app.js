@@ -185,7 +185,8 @@ async function sitesPage() {
     return [head('站点', button('新建站点', () => location.hash = '#/sites/new', 'primary')),
         panel(null, table(sites, '还没有站点。新建站点并绑定域名后,就可以转发请求或发布网页。',
             ['名称', site => h('a', {href: '#/sites/' + site.id}, site.name)],
-            ['域名', site => site.domains.map(domain => h('div', {className: 'mono'}, domain))],
+            ['域名', site => [...site.domains.slice(0, 5).map(domain => h('div', {className: 'mono'}, domain)),
+                site.domains.length > 5 && h('div', {className: 'muted'}, `等 ${site.domains.length} 个`)]],
             ['访问控制', protection],
             me.role === 'ADMIN' ? ['所有者', site => site.owner] : ['规则', site => `${site.rules.length} 条`],
             ['更新时间', site => time(site.updatedAt), 'time']))];
@@ -203,12 +204,16 @@ function ruleEditor(rule, upstreams, remove) {
     const limits = Object.fromEntries(['second', 'minute', 'hour'].map(period =>
         [period, h('input', {type: 'number', min: 1, step: 1, max: 2147483647, value: rule.rateLimit?.[period] ?? ''})]));
     const limitHint = h('small', {className: 'muted'});
+    const readTimeout = h('input', {type: 'number', min: 1, max: 3600, step: 1, value: rule.readTimeout ?? ''});
     const proxyOnly = [field('后端', upstream, null, 'grow')];
+    const proxyTimeout = field('读超时(秒)', readTimeout,
+        '等待后端返回数据的最长时间。留空时为 60 秒,支持 WebSocket 时为 3600 秒。填写后,请求失败时不会自动重试');
     const proxyChecks = h('div', {className: 'row center'}, check('支持 WebSocket', websocket), check('访问时需要密钥', requireKey));
     const staticChecks = h('div', {className: 'row center'}, check('找不到文件时返回首页(单页应用)', spaFallback));
     const refresh = () => {
         const proxy = type.value === 'PROXY';
-        proxyOnly[0].hidden = proxyChecks.hidden = !proxy;
+        proxyOnly[0].hidden = proxyChecks.hidden = proxyTimeout.hidden = !proxy;
+        readTimeout.disabled = !proxy; // 隐藏的输入框不参与校验
         staticChecks.hidden = proxy;
         upstream.required = proxy;
         limitHint.textContent = (proxy && requireKey.checked ? '每个密钥单独计数' : '每个访客 IP 单独计数') + ',留空表示不限制';
@@ -219,7 +224,7 @@ function ruleEditor(rule, upstreams, remove) {
     const el = h('fieldset', null, h('legend', null, '规则'),
         h('div', {className: 'row'}, field('路径', path, null, 'grow'), field('类型', type, null, 'grow'), proxyOnly,
             button('删除', () => remove(el), 'danger')),
-        proxyChecks, staticChecks,
+        proxyChecks, proxyTimeout, staticChecks,
         h('div', {className: 'stack'}, h('div', {className: 'row'},
             field('每秒最多请求', limits.second, null, 'narrow'), field('每分钟最多请求', limits.minute, null, 'narrow'),
             field('每小时最多请求', limits.hour, null, 'narrow')), limitHint));
@@ -228,7 +233,7 @@ function ruleEditor(rule, upstreams, remove) {
         return {
             path: path.value.trim(), type: type.value,
             ...(type.value === 'PROXY'
-                ? {upstream: upstream.value, websocket: websocket.checked, requireKey: requireKey.checked}
+                ? {upstream: upstream.value, websocket: websocket.checked, requireKey: requireKey.checked, readTimeout: number(readTimeout)}
                 : {spaFallback: spaFallback.checked}),
             rateLimit: Object.values(rateLimit).some(value => value !== undefined) ? rateLimit : undefined
         };
@@ -293,7 +298,7 @@ async function sitePage(id) {
         site.rules.some(rule => rule.type === 'STATIC') && refreshable(refresh => releasesPanel(base, refresh)),
         refreshable(refresh => certificatesPanel(base, refresh))]);
     return [
-        head(site.name, button('删除站点', () => confirmThen('删除站点', `“${site.name}”的域名会立即停止访问,证书、访问密钥和已发布的文件也会删除,不能恢复。`,
+        head(site.name, button('删除站点', () => confirmThen('删除站点', `“${site.name}”的域名会立即停止访问,访问密钥和已发布的文件也会删除,不能恢复。`,
             '删除站点', async () => {
                 await api('DELETE', base);
                 say('站点已删除');

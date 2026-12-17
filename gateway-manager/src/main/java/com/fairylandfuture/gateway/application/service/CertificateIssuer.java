@@ -11,7 +11,9 @@ import com.fairylandfuture.gateway.domain.model.certificate.valueobject.RenewalW
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 import com.fairylandfuture.gateway.domain.port.CertificateAuthority;
+import com.fairylandfuture.gateway.domain.port.DomainResolver;
 import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
+import com.fairylandfuture.gateway.domain.service.DnsPolicy;
 import com.fairylandfuture.gateway.domain.service.RenewalPolicy;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
@@ -20,7 +22,11 @@ import org.springframework.stereotype.Service;
 
 import java.security.cert.X509Certificate;
 import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -31,10 +37,14 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @RequiredArgsConstructor
 public class CertificateIssuer {
 
+    private static final int DNS_THREADS = 16;
+
     private final CertificateRepository certificates;
     private final CertificateAuthority authority;
     private final ConfigPublisher publisher;
     private final AdminHost adminDomain;
+    private final DnsPolicy dns;
+    private final DomainResolver resolver;
     private final AtomicBoolean running = new AtomicBoolean();
 
     @PostConstruct
@@ -74,11 +84,33 @@ public class CertificateIssuer {
         certificates.findRenewalCandidates(
                         authority.directory(), Instant.now().minus(RenewalPolicy.CHECK_INTERVAL))
                 .forEach(this::updateRenewalTime);
-        certificates.findDue(authority.directory()).forEach(this::issue);
+        withCorrectDns(certificates.findDue(authority.directory())).forEach(this::issue);
+    }
+
+    /**
+     * 只留下已经解析到本网关的域名,其他的过一段时间再检查。没有解析好时申请一定会失败,还会消耗证书机构的失败次数。
+     */
+    private List<String> withCorrectDns(List<String> domains) {
+        if (!dns.isEnabled()) {
+            return domains;
+        }
+        Map<String, String> problems = new ConcurrentHashMap<>();
+        // 查询失败可能要等待很久,同时查询,避免一批没有解析的域名拖慢其他域名
+        try (var pool = Executors.newFixedThreadPool(DNS_THREADS, Thread.ofVirtual().name("dns-", 0).factory())) {
+            domains.forEach(domain -> pool.execute(() ->
+                    dns.findProblem(resolver.resolve(domain)).ifPresent(problem -> problems.put(domain, problem))));
+        }
+        problems.forEach((domain, problem) -> {
+            certificates.saveWaitingForDns(domain, problem, Instant.now().plus(RenewalPolicy.DNS_CHECK_INTERVAL));
+            log.info("{} 暂不申请证书:{}", domain, problem);
+        });
+        return domains.stream().filter(domain -> !problems.containsKey(domain)).toList();
     }
 
     private void issue(String domain) {
-        certificates.markAttempt(domain, Instant.now().plus(RenewalPolicy.MIN_RETRY_INTERVAL));
+        if (!certificates.markAttempt(domain, Instant.now().plus(RenewalPolicy.MIN_RETRY_INTERVAL))) {
+            return; // 前面的域名签发时间较长,这个域名可能已经移除
+        }
         try {
             X509Certificate replaced = certificates.findChain(domain, authority.directory())
                     .map(Pem::parseCertificate).orElse(null);
@@ -107,9 +139,11 @@ public class CertificateIssuer {
 
     /**
      * retryAfter 是证书机构要求的时间,没有要求时为 null。
+     * 有要求时不按失败次数拉长间隔:一次绑定大量域名会超过签发频率,排在后面的域名并没有问题。
      */
     private void fail(String domain, String message, Instant retryAfter) {
-        Instant next = Instant.now().plus(RenewalPolicy.backoff(certificates.countFailures(domain)));
+        Instant next = Instant.now().plus(retryAfter == null
+                ? RenewalPolicy.backoff(certificates.countFailures(domain)) : RenewalPolicy.MIN_RETRY_INTERVAL);
         if (retryAfter != null && retryAfter.isAfter(next)) {
             next = retryAfter;
         }

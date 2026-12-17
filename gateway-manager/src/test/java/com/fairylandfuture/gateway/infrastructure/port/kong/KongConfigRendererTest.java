@@ -14,8 +14,12 @@ import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import com.fairylandfuture.gateway.domain.model.upstream.UpstreamDomain;
 import com.fairylandfuture.gateway.domain.model.upstream.valueobject.Target;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.yaml.snakeyaml.Yaml;
 
 import java.util.List;
+import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
@@ -106,7 +110,8 @@ class KongConfigRendererTest {
                     hosts:
                     - example.com
                     paths:
-                    - /ws
+                    - ~/ws$
+                    - /ws/
                     protocols:
                     - https
                     https_redirect_status_code: 308
@@ -116,7 +121,8 @@ class KongConfigRendererTest {
                     hosts:
                     - www.example.com
                     paths:
-                    - /ws
+                    - ~/ws$
+                    - /ws/
                     protocols:
                     - http
                     - https
@@ -154,6 +160,131 @@ class KongConfigRendererTest {
                 - name: site-12-2
                   url: http://static:8080/plain/12/
                   connect_timeout: 5000
+                """);
+    }
+
+    /**
+     * 规则写不写末尾的 / 结果相同:去掉前缀后查找文件,缺少末尾的 / 时跳转。
+     */
+    @ParameterizedTest
+    @ValueSource(strings = {"/v1.0/docs", "/v1.0/docs/"})
+    void stripsPrefixOfStaticRules(String path) {
+        var site = SiteDomain.builder().id(12L).name("a").ownerId(1).domains(DomainName.parseAll(List.of("example.com")))
+                .ipAccess(IpAccess.parse(List.of("10.0.0.0/8"), null)).forceHttps(true)
+                .rules(List.of(SiteRule.staticFiles(RulePath.parse(path), false))).build();
+        String yaml = render(List.of(), List.of(site), List.of(), NO_ADMIN);
+        assertThat(yaml).contains("""
+                - name: site-12-1
+                  url: http://static:8080/plain/12/
+                  connect_timeout: 5000
+                  read_timeout: 60000
+                  write_timeout: 60000
+                  routes:
+                  - name: site-12-1-example.com
+                    hosts:
+                    - example.com
+                    paths:
+                    - /v1.0/docs/
+                    protocols:
+                    - http
+                    - https
+                    strip_path: true
+                """, """
+                - name: site-12-1-slash
+                  url: http://static:8080/slash
+                  connect_timeout: 5000
+                  read_timeout: 60000
+                  write_timeout: 60000
+                  routes:
+                  - name: site-12-1-slash-example.com
+                    hosts:
+                    - example.com
+                    paths:
+                    - ~/v1\\.0/docs$
+                    protocols:
+                    - http
+                    - https
+                    strip_path: false
+                """);
+        assertThat(yaml.split("name: ip-restriction", -1)).as("跳转也受黑白名单限制").hasSize(3);
+    }
+
+    @Test
+    void keepsPrefixOfOldStaticRules() {
+        var site = site(12, true, List.of("example.com"),
+                SiteRule.staticFiles(RulePath.parse("/docs/"), false).withStripPrefix(false),
+                SiteRule.staticFiles(RulePath.parse("/old"), false).withStripPrefix(false));
+        assertThat(paths(site)).containsExactly(
+                "site-12-1 strip=false [/docs/]", "site-12-2 strip=false [~/old$, /old/]");
+    }
+
+    /**
+     * 只差末尾 / 的两条规则,各自只匹配自己的写法,不会有两条相同的路由。
+     */
+    @Test
+    void rulesThatDifferOnlyInTrailingSlashDoNotOverlap() {
+        var site = site(12, true, List.of("example.com"),
+                SiteRule.proxy(RulePath.parse("/a"), 3, "a", false),
+                SiteRule.staticFiles(RulePath.parse("/a/"), false),
+                SiteRule.staticFiles(RulePath.parse("/b"), false),
+                SiteRule.proxy(RulePath.parse("/b/"), 3, "a", false),
+                SiteRule.staticFiles(RulePath.parse("/c"), false),
+                SiteRule.staticFiles(RulePath.parse("/c/"), true),
+                SiteRule.staticFiles(RulePath.parse("/"), true));
+        assertThat(paths(site)).containsExactly(
+                "site-12-1 strip=false [~/a$]", "site-12-2 strip=true [/a/]",
+                "site-12-3-slash strip=false [~/b$]", "site-12-4 strip=false [/b/]",
+                "site-12-5-slash strip=false [~/c$]", "site-12-6 strip=true [/c/]",
+                "site-12-7 strip=false [/]");
+    }
+
+    /**
+     * 没有域名的路由会匹配所有网站的请求。
+     */
+    @Test
+    void siteWithoutDomainsHasNoRoutes() {
+        var site = site(12, true, List.of(), SiteRule.staticFiles(RulePath.parse("/"), true));
+        assertThat(render(List.of(), List.of(site), List.of(), NO_ADMIN)).isEqualTo("_format_version: '3.0'\n");
+    }
+
+    /**
+     * 每条路由的“服务名 strip=是否去掉前缀 路径”。
+     */
+    private List<String> paths(SiteDomain site) {
+        Map<String, List<Map<String, Object>>> config =
+                new Yaml().load(render(List.of(), List.of(site), List.of(), NO_ADMIN));
+        return config.get("services").stream().filter(service -> !service.get("name").equals("acme-challenge"))
+                .map(service -> {
+                    Map<?, ?> route = (Map<?, ?>) ((List<?>) service.get("routes")).getFirst();
+                    return service.get("name") + " strip=" + route.get("strip_path") + " " + route.get("paths");
+                }).toList();
+    }
+
+    @Test
+    void rendersReadTimeout() {
+        var site = site(12, true, List.of("example.com"),
+                SiteRule.proxy(RulePath.parse("/upgrade/"), 3, "a", false).withReadTimeout(360),
+                SiteRule.proxy(RulePath.parse("/ws/"), 3, "a", true).withReadTimeout(120),
+                SiteRule.proxy(RulePath.parse("/"), 3, "a", false));
+        assertThat(render(List.of(), List.of(site), List.of(), NO_ADMIN)).contains("""
+                - name: site-12-1
+                  host: up-3
+                  protocol: http
+                  retries: 0
+                  connect_timeout: 5000
+                  read_timeout: 360000
+                  write_timeout: 60000
+                """, """
+                  retries: 0
+                  connect_timeout: 5000
+                  read_timeout: 120000
+                  write_timeout: 3600000
+                """, """
+                - name: site-12-3
+                  host: up-3
+                  protocol: http
+                  connect_timeout: 5000
+                  read_timeout: 60000
                 """);
     }
 

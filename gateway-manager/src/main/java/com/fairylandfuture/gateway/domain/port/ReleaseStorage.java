@@ -18,6 +18,8 @@ public interface ReleaseStorage {
      */
     void install(StagedRelease staged, long siteId, int number);
 
+    boolean exists(long siteId, int number);
+
     /**
      * 让指定版本对外生效。切换是原子操作,访客不会看到中间状态。
      */

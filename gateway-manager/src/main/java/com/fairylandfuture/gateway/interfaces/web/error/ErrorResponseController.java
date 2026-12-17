@@ -11,6 +11,8 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /**
  * 过滤器里的异常(例如验证密钥时数据库不可用)不经过 ApiExceptionHandler,由 Tomcat 转到这里。
  */
@@ -24,8 +26,9 @@ class ErrorResponseController implements ErrorController {
         HttpStatus status = code == null ? HttpStatus.NOT_FOUND : HttpStatus.valueOf(code);
         // TraceFilter 已经结束,恢复这次请求的 trace id
         try (var _ = Trace.start((String) request.getAttribute(TraceFilter.ATTRIBUTE))) {
-            return ApiExceptionHandler.error(status, status == HttpStatus.INTERNAL_SERVER_ERROR
-                    ? ApiExceptionHandler.INTERNAL_ERROR : status.getReasonPhrase());
+            return ApiExceptionHandler.error(status, ApiExceptionHandler.codeOf(status),
+                    status == HttpStatus.INTERNAL_SERVER_ERROR
+                            ? ApiExceptionHandler.INTERNAL_ERROR : status.getReasonPhrase(), Map.of());
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.fairylandfuture.gateway.infrastructure.config;
 
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -32,6 +33,16 @@ public class GatewayProperties {
     private String adminKey;
     private String adminDomain;
     private List<String> adminAllow;
+    /**
+     * 本网关的公网 IP。为空时,申请证书前不检查域名解析。
+     */
+    private List<String> publicIps;
+    /**
+     * 单个站点最多绑定的域名数。
+     */
+    @Min(1)
+    @Max(10_000)
+    private int maxDomains;
     @NotNull
     @Pattern(regexp = "[0-9a-f]{64}", message = "GATEWAY_MASTER_KEY 应为 64 个十六进制字符")
     private String masterKey;
@@ -89,5 +100,10 @@ public class GatewayProperties {
         private String email;
         @NotNull
         private Duration checkInterval;
+        /**
+         * 域名移除后,它的证书保留多久。0 表示不保留。
+         */
+        @NotNull
+        private Duration retainRemoved;
     }
 }

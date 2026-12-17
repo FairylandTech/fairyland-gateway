@@ -1,5 +1,6 @@
 package com.fairylandfuture.gateway.domain.model.site.valueobject;
 
+import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
@@ -8,7 +9,9 @@ import lombok.Getter;
 
 import java.net.IDN;
 import java.util.List;
+import java.util.Map;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 /**
  * 域名。统一为小写的 punycode。
@@ -20,6 +23,7 @@ public final class DomainName {
 
     private static final Pattern NUMERIC_TAIL = Pattern.compile(".*\\.\\d+");
 
+    private static final int SUMMARY_SIZE = 10;
     private final String value;
 
     /**
@@ -28,19 +32,24 @@ public final class DomainName {
     public static DomainName parse(String input) {
         String domain = input == null ? "" : input.strip();
         if (domain.startsWith("*")) {
-            throw DomainException.invalid("暂不支持泛域名:" + input);
+            throw invalid("暂不支持泛域名:", input);
         }
         String ascii;
         try {
             ascii = IDN.toASCII(domain, IDN.USE_STD3_ASCII_RULES).toLowerCase();
         } catch (IllegalArgumentException e) {
-            throw DomainException.invalid("域名格式不正确:" + input);
+            throw invalid("域名格式不正确:", input);
         }
         if (!ascii.contains(".") || ascii.endsWith(".") || ascii.length() > 253
                 || NUMERIC_TAIL.matcher(ascii).matches()) {
-            throw DomainException.invalid("域名格式不正确:" + input);
+            throw invalid("域名格式不正确:", input);
         }
         return new DomainName(ascii);
+    }
+
+    private static DomainException invalid(String reason, String input) {
+        return DomainException.invalid(ErrorCode.DOMAIN_INVALID, reason + input,
+                Map.of("domains", List.of(String.valueOf(input))));
     }
 
     /**
@@ -59,6 +68,14 @@ public final class DomainName {
      */
     public static DomainName restore(String value) {
         return new DomainName(value);
+    }
+
+    /**
+     * 用于日志。域名很多时只列出前几个。
+     */
+    public static String summarize(List<DomainName> domains) {
+        String listed = domains.stream().limit(SUMMARY_SIZE).map(DomainName::getValue).collect(Collectors.joining("、"));
+        return domains.size() <= SUMMARY_SIZE ? listed : listed + " 等 " + domains.size() + " 个";
     }
 
     @Override

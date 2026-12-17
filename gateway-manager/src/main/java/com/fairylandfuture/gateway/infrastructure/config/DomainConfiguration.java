@@ -2,6 +2,9 @@ package com.fairylandfuture.gateway.infrastructure.config;
 
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.user.valueobject.BuiltInKey;
+import com.fairylandfuture.gateway.domain.service.CertificateRetention;
+import com.fairylandfuture.gateway.domain.service.DnsPolicy;
+import com.fairylandfuture.gateway.domain.service.DomainQuota;
 import com.fairylandfuture.gateway.domain.service.RetentionPolicy;
 import com.fairylandfuture.gateway.domain.service.TargetPolicy;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +33,21 @@ class DomainConfiguration {
     @Bean
     BuiltInKey builtInKey() {
         return new BuiltInKey(properties.getAdminKey());
+    }
+
+    @Bean
+    DomainQuota domainQuota() {
+        return new DomainQuota(properties.getMaxDomains());
+    }
+
+    @Bean
+    DnsPolicy dnsPolicy() {
+        return new DnsPolicy(properties.getPublicIps());
+    }
+
+    @Bean
+    CertificateRetention certificateRetention() {
+        return new CertificateRetention(properties.getAcme().getRetainRemoved());
     }
 
     @Bean
