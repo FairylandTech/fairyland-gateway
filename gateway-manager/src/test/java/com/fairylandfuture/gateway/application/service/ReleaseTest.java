@@ -161,15 +161,65 @@ class ReleaseTest extends IntegrationTest {
 
     @Test
     void concurrentUploadsGetDifferentNumbers() throws Exception {
-        byte[] zip = zip("index.html", "x");
         List<Callable<Integer>> tasks = IntStream.range(0, 6)
-                .<Callable<Integer>>mapToObj(i -> () -> upload(zip).getResponse().getStatus()).toList();
+                .<Callable<Integer>>mapToObj(i -> () -> upload(zip("index.html", "x" + i)).getResponse().getStatus()).toList();
         try (var pool = Executors.newFixedThreadPool(6)) {
             assertThat(pool.invokeAll(tasks).stream().map(Future::resultNow)).containsOnly(201);
         }
         assertThat(releases.findAll(1)).extracting(ReleaseDomain::getNumber).containsExactly(6, 5, 4);
         assertThat(Files.readSymbolicLink(current())).isEqualTo(Path.of("releases/6"));
         assertThat(releaseDirs()).containsExactlyInAnyOrder("4", "5", "6");
+    }
+
+    @Test
+    void uploadingTheCurrentReleaseAgainChangesNothing() throws IOException {
+        byte[] first = zip("index.html", "v1");
+        assertThat(upload(first)).hasStatus(201);
+        assertThat(upload(first)).hasStatus(200).bodyJson()
+                .isLenientlyEqualTo("{\"code\":200,\"data\":{\"number\":1,\"current\":true}}");
+        assertThat(releaseDirs()).containsExactly("1");
+
+        upload(zip("index.html", "v2"));
+        assertThat(upload(first)).as("与以前的版本相同时仍然新建").hasStatus(201).bodyJson()
+                .isLenientlyEqualTo("{\"data\":{\"number\":3,\"current\":true}}");
+        assertThat(served("index.html")).isEqualTo("v1");
+    }
+
+    /**
+     * 网络超时后重试,可能同时有几个相同的上传。
+     */
+    @Test
+    void concurrentIdenticalUploadsCreateOneRelease() throws Exception {
+        byte[] zip = zip("index.html", "x");
+        List<Callable<Integer>> tasks = IntStream.range(0, 6)
+                .<Callable<Integer>>mapToObj(i -> () -> upload(zip).getResponse().getStatus()).toList();
+        try (var pool = Executors.newFixedThreadPool(6)) {
+            assertThat(pool.invokeAll(tasks).stream().map(Future::resultNow).sorted())
+                    .containsExactly(200, 200, 200, 200, 200, 201);
+        }
+        assertThat(releaseDirs()).containsExactly("1");
+    }
+
+    @Test
+    void uploadingAgainRepairsMissingFiles() throws IOException {
+        byte[] zip = zip("index.html", "v1");
+        upload(zip);
+        FileSystemUtils.deleteRecursively(siteDir().resolve("releases/1"));
+        assertThat(upload(zip)).hasStatus(201);
+        assertThat(served("index.html")).isEqualTo("v1");
+    }
+
+    @Test
+    void failedUploadKeepsCurrentRelease() throws IOException {
+        upload(zip("index.html", "v1"));
+        byte[] next = zip("index.html", "v2", "a.txt", "x".repeat(5000));
+        for (byte[] bad : List.of(java.util.Arrays.copyOf(next, next.length - 30), zip("index.html", "v2", "../a", "x"),
+                zip("readme.txt", "v2"), zip("index.html", "v2", "big.txt", "0".repeat(3_000_000)))) {
+            assertThat(upload(bad)).hasStatus(422);
+            assertThat(served("index.html")).isEqualTo("v1");
+        }
+        assertThat(releases.findAll(1)).extracting(ReleaseDomain::getNumber).containsExactly(1);
+        assertThat(upload(next)).hasStatus(201);
     }
 
     @Test
@@ -226,6 +276,7 @@ class ReleaseTest extends IntegrationTest {
     @Test
     void rejectsTooLongFileName() throws IOException {
         assertThat(upload(zip("index.html", "x", "a".repeat(256), "x"))).hasStatus(422);
+        assertThat(upload(zip("index.html", "x", "a/".repeat(3000) + "a", "x"))).hasStatus(422);
     }
 
     @Test
@@ -256,19 +307,28 @@ class ReleaseTest extends IntegrationTest {
     void enforcesLimits() throws IOException {
         byte[] random = new byte[1_100_000];
         new Random(1).nextBytes(random);
-        assertThat(upload(random)).hasStatus(413);
+        assertThat(upload(random)).hasStatus(413).bodyJson().isLenientlyEqualTo("""
+                {"errorCode":"PACKAGE_TOO_LARGE","details":{"maxUploadBytes":1048576}}""");
 
         // 高压缩比:zip 很小,解压后超过 2 MB
         byte[] bomb = zip("index.html", "x", "big.txt", "0".repeat(3_000_000));
         assertThat(bomb.length).isLessThan(10_000);
-        assertThat(upload(bomb)).hasStatus(422).bodyText().contains("2 MB");
+        assertThat(upload(bomb)).hasStatus(422).bodyText()
+                .contains("2 MB", "\"errorCode\":\"PACKAGE_TOO_LARGE\"", "\"maxExtractedBytes\":2097152");
 
         String[] many = new String[22];
         for (int i = 0; i < 11; i++) {
             many[i * 2] = i == 0 ? "index.html" : i + ".txt";
             many[i * 2 + 1] = "x";
         }
-        assertThat(upload(zip(many))).hasStatus(422).bodyText().contains("10");
+        assertThat(upload(zip(many))).hasStatus(422).bodyText().contains("\"maxFiles\":10");
+
+        String[] directories = new String[24];
+        for (int i = 0; i < 12; i++) {
+            directories[i * 2] = i == 0 ? "index.html" : i + "/";
+            directories[i * 2 + 1] = "";
+        }
+        assertThat(upload(zip(directories))).hasStatus(422).bodyText().contains("目录数量");
         assertNothingPublished();
     }
 
@@ -293,6 +353,7 @@ class ReleaseTest extends IntegrationTest {
             "{\"path\":\"/\",\"type\":\"STATIC\",\"upstream\":\"a\"}",
             "{\"path\":\"/\",\"type\":\"STATIC\",\"websocket\":true}",
             "{\"path\":\"/\",\"type\":\"PROXY\"}",
+            "{\"path\":\"/\",\"type\":\"PROXY\",\"upstream\":\"a\",\"stripPrefix\":true}",
             "{\"path\":\"/\",\"type\":\"PROXY\",\"upstream\":\"a\",\"spaFallback\":true}"})
     void rejectsFieldsOfTheOtherType(String rule) {
         createUpstream("a", "a:80");

@@ -53,9 +53,22 @@ POST /api/v1/sites
 ```
 
 - `code` 与 HTTP 状态码相同,含义见[状态码](#状态码)。
-- `data` 是接口返回的内容,列表接口返回数组。出错时为 `null`,原因在 `message` 里。
+- `data` 是接口返回的内容,列表接口返回数组。出错时为 `null`。
+- 出错时多一个 `errorCode`,部分错误还有 `details`。程序应该用 `errorCode` 判断原因,`message` 是给人看的,文字可能会改。见[错误码](#错误码)。
 - 删除成功时返回 `204`,没有内容。
 - Kong 直接拒绝的请求不经过 manager,不是这个格式,例如用 HTTP 调用管理 API,或 IP 不在白名单里。
+
+## 路径匹配
+
+规则的 `path` 按完整的路径段匹配,较长的路径优先:
+
+| `path`  | 类型     | 匹配                                                        | 不匹配                |
+|---------|----------|-------------------------------------------------------------|-----------------------|
+| `/auth` | `PROXY`  | `/auth`、`/auth/login`                                      | `/authorize`          |
+| `/auth/`| `PROXY`  | `/auth/login`                                               | `/auth`、`/authorize` |
+| `/docs` 或 `/docs/` | `STATIC` | `/docs/`、`/docs/a.js`。`/docs` 用 301 跳转到 `/docs/`,保留查询参数 | `/docsx`   |
+
+`PROXY` 规则把完整的路径原样转发给后端,不去掉前缀。没有匹配的规则时返回 404。
 
 ## 静态站点
 
@@ -88,12 +101,97 @@ POST /api/v1/sites
 
 4. 回滚:`POST /api/v1/sites/1/releases/{版本号}/activate`。
 
+- 规则的 `path` 不是 `/` 时,查找文件前先去掉它。例如规则是 `/aaaa` 时,`/aaaa/` 返回 zip 里的 `index.html`,`/aaaa/js/app.js` 返回 `js/app.js`。网页里引用资源要用相对路径,或者带上这个前缀(Vite 的 `base`)。
+- 0.2.1 及以前的规则不去掉前缀,升级后保持不变,响应里的 `stripPrefix` 为 `false`。修改站点时传 `"stripPrefix": true` 可以改用新的方式。
+- 没有发布过时返回 404。不会列出目录内容。
+- 上传的内容与正在使用的版本相同(按 SHA-256 比较)时,不新建版本,返回 `200` 和当前版本;新建时返回 `201`。所以上传超时后可以直接重试。
+- 新版本完整解压并检查后才切换。上传失败时继续使用旧版本。
 - `spaFallback` 为 `true` 时,找不到的路径返回 `index.html`,适合 Vue、React 等单页应用。默认为 `false`,返回 404。
 - `/assets/` 下的文件缓存一年,文件名应带哈希(Vite 默认如此);其他文件每次都向服务器确认。
 - `.env`、`.git` 等以点开头的文件不对外提供。
-- 每个站点保留最近 5 个版本。zip 最大 200 MB,解压后最大 1 GB,最多 20,000
-  个文件,可在 [application.yml](../gateway-manager/src/main/resources/application.yml) 里调整。
+- 默认保留最近 5 个版本,自动清理更早的,正在使用的版本始终保留。大小和文件数的限制见[上限和默认值](#上限和默认值)。
 - 文件保存在 `data/sites`,由 `deploy/backup.sh` 和数据库一起备份。
+
+## 增加和移除域名
+
+一个站点可以绑定很多域名,它们访问同一份静态文件。只增加或移除域名时,用下面的接口,不要用 `PUT /api/v1/sites/{id}`:它要提交全部内容,并发修改会互相覆盖。
+
+```text
+POST /api/v1/sites/1/domains
+{ "domains": ["new.example.com", "www.example.com", "taken.example.com", "bad_name"] }
+```
+
+逐个返回结果,顺序与请求相同。有的域名不能使用时,其他域名仍然会增加,状态码是 `200`:
+
+```json
+{
+  "code": 200,
+  "message": "成功",
+  "data": [
+    { "input": "new.example.com", "domain": "new.example.com", "status": "added", "message": null },
+    { "input": "www.example.com", "domain": "www.example.com", "status": "exists", "message": "域名已在本站点" },
+    { "input": "taken.example.com", "domain": "taken.example.com", "status": "conflict", "message": "域名已被其他站点占用" },
+    { "input": "bad_name", "domain": null, "status": "invalid", "message": "域名格式不正确:bad_name" }
+  ],
+  "traceId": "4bac66ceb4fc4ad8919d96eb2930409b"
+}
+```
+
+- 移除:`DELETE /api/v1/sites/1/domains/new.example.com`,返回 `204`。域名立即停止访问。已经移除过时也返回 `204`。
+- 移动:`POST /api/v1/sites/1/domains/move`,内容为 `{ "targetSiteId": 2, "domains": ["new.example.com"] }`,返回目标站点。一次生效,证书一起保留。只要有一个域名不在站点 1 里,就全部不移动。
+- 三个接口都可以并发调用和重试。单次最多提交 1000 个域名。
+- 增加后超过站点的域名上限时,全部不增加,返回 `422` 和 `DOMAIN_LIMIT_EXCEEDED`。
+- 可以移除最后一个域名,站点和已发布的文件保留。
+- 域名移除或站点删除后,有效的证书默认保留 7 天。期间同一用户重新绑定时直接使用,不重新签发。换成其他用户时不能使用。
+- 管理员可以把域名移到其他用户的站点,这时证书也跟着移动。
+
+## 外部标识
+
+新建站点时可以带上自己系统里的编号 `externalRef`,最长 100 个字符,同一所有者内不能重复。创建后没有收到响应时,用它确认站点是否已经建好:
+
+```text
+GET /api/v1/sites?externalRef=order-42
+```
+
+返回数组,没有时为空。用相同的 `externalRef` 再次新建会得到 `409`,已有站点的编号在 `details.siteId` 里:
+
+```json
+{
+  "code": 409,
+  "message": "externalRef 已被站点 12 使用:order-42",
+  "data": null,
+  "traceId": "4bac66ceb4fc4ad8919d96eb2930409b",
+  "errorCode": "EXTERNAL_REF_CONFLICT",
+  "details": { "siteId": 12, "externalRef": "order-42" }
+}
+```
+
+修改站点时不传表示不变,传空字符串表示取消。
+
+## 证书
+
+`GET /api/v1/sites/{id}/certificates` 返回每个域名的证书状态,含义见[证书](operations.md#证书)。每个域名单独签发、续期和重试,一个域名失败不影响其他域名。
+
+修好问题后可以立即重试一个域名:
+
+```text
+POST /api/v1/sites/1/certificates/www.example.com/retry
+```
+
+距离这个域名上次尝试不到 15 分钟时返回 `409`,`details.retryAt` 是可以重试的时间:
+
+```json
+{
+  "code": 409,
+  "message": "距离上次尝试不到 15 分钟,可以在 2026-12-17T04:22:10Z 之后重试",
+  "data": null,
+  "traceId": "4bac66ceb4fc4ad8919d96eb2930409b",
+  "errorCode": "RETRY_COOLDOWN",
+  "details": { "retryAt": "2026-12-17T04:22:10Z" }
+}
+```
+
+`POST /api/v1/sites/{id}/certificates/retry` 重试站点全部失败的证书,跳过其中还在等待的域名。
 
 ## 读超时
 
@@ -105,6 +203,7 @@ Kong 把请求转发给后端后,默认最多等待 60 秒。后端需要更长�
 
 - 计算的是两次收到数据之间的间隔,不是总时长。持续有数据返回的下载不受影响。
 - 超时后访客得到 `504`。
+- SSE(`text/event-stream`)不会被缓冲,后端发出的事件立即到达访客。两个事件的间隔可能超过 60 秒时,要设置 `readTimeout`。
 - **设置后,请求失败时不会自动重试。** 没有设置的规则使用 Kong 的默认值,最多重试 5 次,读超时也会重试(`POST` 和 `PATCH` 除外),后端可能重复执行同一个操作。不重试的代价是:有多个后端地址时,其中一个连接不上,请求会直接失败,不会换到另一个。
 - `websocket` 为 `true` 时,默认值是 3600 秒。同时设置了 `readTimeout` 时,以 `readTimeout` 为准。
 - 修改站点时没有传 `readTimeout`,会恢复为默认值。
@@ -128,7 +227,7 @@ POST /api/v1/sites
 }
 ```
 
-修改站点时要提交全部内容。**没有传的访问控制设置会被取消**,不是保持不变。
+修改站点时要提交全部内容。**没有传的访问控制设置会被取消**,不是保持不变。只有 `owner`、`externalRef` 和 `stripPrefix` 不传时保持不变。
 
 访客的请求被拒绝时,由 Kong 直接返回:
 
@@ -204,11 +303,14 @@ POST /api/v1/users/2/api-keys
 | 方法和路径                                                                 | 作用                                                          |
 |----------------------------------------------------------------------------|---------------------------------------------------------------|
 | `GET` `POST /api/v1/upstreams`,`GET` `PUT` `DELETE /api/v1/upstreams/{id}` | 管理后端                                                      |
-| `GET` `POST /api/v1/sites`,`GET` `PUT` `DELETE /api/v1/sites/{id}`         | 管理站点                                                      |
+| `GET` `POST /api/v1/sites`,`GET` `PUT` `DELETE /api/v1/sites/{id}`         | 管理站点,列表可以用 `?externalRef=` 查询                       |
+| `POST /api/v1/sites/{id}/domains`,`DELETE /api/v1/sites/{id}/domains/{域名}` | 增加、移除域名                                              |
+| `POST /api/v1/sites/{id}/domains/move`                                     | 把域名移到另一个站点                                          |
 | `GET` `POST /api/v1/sites/{id}/releases`                                   | 版本列表、上传 zip 并发布                                     |
 | `POST /api/v1/sites/{id}/releases/{版本号}/activate`                       | 切换到指定版本                                                |
 | `GET /api/v1/sites/{id}/certificates`                                      | 证书状态、到期时间、失败原因                                  |
-| `POST /api/v1/sites/{id}/certificates/retry`                               | 立即重试失败的证书                                            |
+| `POST /api/v1/sites/{id}/certificates/retry`                               | 立即重试站点全部失败的证书                                    |
+| `POST /api/v1/sites/{id}/certificates/{域名}/retry`                        | 立即重试一个域名的证书                                        |
 | `GET` `POST /api/v1/sites/{id}/keys`,`DELETE /api/v1/sites/{id}/keys/{密钥编号}` | 管理站点的访问密钥                                  |
 | `GET /api/v1/me`                                                           | 当前用户                                                      |
 | `GET` `POST /api/v1/api-keys`,`DELETE /api/v1/api-keys/{id}`               | 管理自己的密钥                                                |
@@ -233,3 +335,39 @@ POST /api/v1/users/2/api-keys
 | `503`  | Kong 未响应,修改已回滚                         |
 
 每个响应都带有 `X-Trace-Id`,用法见[日志](operations.md#日志)。
+
+### 错误码
+
+| `errorCode`              | 状态码       | 含义                                         | `details`                                          |
+|--------------------------|--------------|----------------------------------------------|----------------------------------------------------|
+| `DOMAIN_CONFLICT`        | `409`        | 域名已被占用,或保留给管理 API                | `domains`:冲突的域名                               |
+| `DOMAIN_INVALID`         | `422`        | 域名格式不正确                               | `domains`:有问题的域名                             |
+| `DOMAIN_LIMIT_EXCEEDED`  | `422`        | 超过单个站点的域名上限                       | `limit`、`count`                                   |
+| `DOMAIN_NOT_FOUND`       | `404`        | 域名不在这个站点里                           | `domains`:这些域名                                 |
+| `SITE_NOT_FOUND`         | `404`        | 站点不存在,或是他人的站点                   |                                                    |
+| `UPSTREAM_NOT_FOUND`     | `422`        | 规则里的后端不存在                           | `upstream`                                         |
+| `EXTERNAL_REF_CONFLICT`  | `409`        | `externalRef` 重复                           | `siteId`、`externalRef`                            |
+| `RETRY_COOLDOWN`         | `409`        | 证书还不能重试                               | `retryAt`                                          |
+| `NO_FAILED_CERTIFICATE`  | `409`        | 没有失败的证书                               |                                                    |
+| `PACKAGE_TOO_LARGE`      | `413` `422`  | zip 过大(413),解压后过大或文件过多(422)    | `maxUploadBytes`、`maxExtractedBytes` 或 `maxFiles` |
+| `PACKAGE_INVALID`        | `422`        | zip 损坏、没有 `index.html`、含有不允许的路径 |                                                    |
+| `STATIC_RULE_REQUIRED`   | `409`        | 站点没有 `STATIC` 规则,不能上传             |                                                    |
+| `RELEASE_NOT_FOUND`      | `404`        | 版本不存在                                   |                                                    |
+| `KONG_REJECTED`          | `422`        | Kong 校验未通过,修改已回滚                  |                                                    |
+| `KONG_UNAVAILABLE`       | `503`        | Kong 未响应,修改已回滚,可以重试            |                                                    |
+
+没有单独错误码的情况使用通用的 `VALIDATION_FAILED`(422)、`CONFLICT`(409)、`BAD_REQUEST`、`UNAUTHORIZED`、`FORBIDDEN`、`NOT_FOUND`、`METHOD_NOT_ALLOWED`、`UNSUPPORTED_MEDIA_TYPE` 和 `INTERNAL_ERROR`。以后可能增加新的错误码。
+
+## 上限和默认值
+
+| 项目                     | 默认值                       | `.env` 里的设置         |
+|--------------------------|------------------------------|-------------------------|
+| 单个站点的域名数         | 1000,最大可设为 10000       | `SITE_MAX_DOMAINS`      |
+| 单次增加或移动的域名数   | 1000                         | 不能调整                |
+| zip 大小                 | 200 MB                       | `RELEASE_MAX_UPLOAD`    |
+| 解压后的总大小           | 1 GB                         | `RELEASE_MAX_EXTRACTED` |
+| 文件数(目录数相同)     | 20000                        | `RELEASE_MAX_FILES`     |
+| 保留的版本数             | 5                            | `RELEASE_KEEP`          |
+| 证书手动重试的间隔       | 15 分钟,每个域名单独计算    | 不能调整                |
+| 移除域名后证书的保留时间 | 7 天                         | `CERTIFICATE_RETENTION` |
+| 转发的读超时             | 60 秒,WebSocket 为 3600 秒  | 规则的 `readTimeout`,1 到 3600 |

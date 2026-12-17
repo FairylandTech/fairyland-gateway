@@ -71,7 +71,7 @@ class AccessInterceptor implements HandlerInterceptor, WebMvcConfigurer {
             owned = false;
         }
         if (!owned) {
-            throw DomainException.notFound("站点不存在:" + siteId);
+            throw DomainException.siteNotFound(siteId);
         }
     }
 }

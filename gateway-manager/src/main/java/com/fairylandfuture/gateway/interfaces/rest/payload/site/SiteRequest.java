@@ -46,8 +46,7 @@ public class SiteRequest {
     @Schema(description = "名称", example = "订单接口")
     private String name;
     @NotEmpty
-    @Size(max = 50)
-    @Schema(description = "域名,不能被其他站点使用,不支持泛域名", example = "[\"api.example.com\"]")
+    @Schema(description = "域名,不能被其他站点使用,不支持泛域名。一个站点默认最多 1000 个,部署时可以调整", example = "[\"api.example.com\"]")
     private List<String> domains;
     @Schema(description = "有证书后是否把 HTTP 跳转到 HTTPS,不传时为 true", example = "true")
     private Boolean forceHttps;
@@ -59,6 +58,10 @@ public class SiteRequest {
     private List<String> ipDeny;
     @Schema(description = "所有者的用户名,只有管理员可以指定其他人。新建时不传表示自己,修改时不传表示不变")
     private String owner;
+    @Size(max = 100)
+    @Schema(description = "调用方自己的标识,同一所有者内不能重复,重复时返回 409 和已有站点的编号。可以用它查询站点。"
+            + "修改时不传表示不变,空字符串表示取消", example = "order-42")
+    private String externalRef;
     @NotEmpty
     @Size(max = 50)
     @Schema(description = "转发规则,路径不能重复")
@@ -66,18 +69,21 @@ public class SiteRequest {
 
     public SiteCommand toCommand() {
         return SiteCommand.builder().name(name).domains(domains).forceHttps(forceHttps == null || forceHttps)
-                .ipAllow(ipAllow).ipDeny(ipDeny).owner(owner).rules(rules.stream().map(RuleRequest::toCommand).toList()).build();
+                .ipAllow(ipAllow).ipDeny(ipDeny).owner(owner)
+                .externalRef(externalRef).rules(rules.stream().map(RuleRequest::toCommand).toList()).build();
     }
 
     /**
-     * upstream、websocket、requireKey 和 readTimeout 只用于 PROXY,spaFallback 只用于 STATIC。rateLimit 不传时不限流。
+     * upstream、websocket、requireKey 和 readTimeout 只用于 PROXY,spaFallback 和 stripPrefix 只用于 STATIC。rateLimit 不传时不限流。
      */
     @Getter
     @Setter
     public static class RuleRequest {
 
         @NotNull
-        @Schema(description = "匹配的路径前缀", example = "/api/")
+        @Schema(description = "匹配的路径前缀,按完整的路径段匹配:/auth 匹配 /auth 和 /auth/login,不匹配 /authorize。"
+                + "PROXY 规则以 / 结尾时,只匹配它下面的路径。STATIC 规则写不写末尾的 / 结果相同,访问 /docs 时跳转到 /docs/",
+                example = "/api/")
         private String path;
         @NotNull
         @Schema(description = "PROXY 转发到后端,STATIC 提供已发布的静态文件")
@@ -88,6 +94,9 @@ public class SiteRequest {
         private Boolean websocket;
         @Schema(description = "找不到文件时是否返回 index.html(单页应用),只用于 STATIC")
         private Boolean spaFallback;
+        @Schema(description = "查找文件前是否先去掉 path,只用于 STATIC。为 true 时,规则 /docs 下的 /docs/js/app.js 对应 zip 里的 "
+                + "js/app.js;为 false 时对应 docs/js/app.js。新规则不传时为 true,修改原有的规则时不传表示不变")
+        private Boolean stripPrefix;
         @Schema(description = "访问时是否必须用请求头 X-API-Key 带上站点的访问密钥,只用于 PROXY")
         private Boolean requireKey;
         @Valid
@@ -100,7 +109,8 @@ public class SiteRequest {
         private RuleCommand toCommand() {
             return RuleCommand.builder().path(path).type(type).upstream(upstream).websocket(websocket)
                     .spaFallback(spaFallback).requireKey(requireKey)
-                    .rateLimit(rateLimit == null ? null : rateLimit.toSetting()).readTimeout(readTimeout).build();
+                    .rateLimit(rateLimit == null ? null : rateLimit.toSetting()).readTimeout(readTimeout)
+                    .stripPrefix(stripPrefix).build();
         }
     }
 }

@@ -6,11 +6,13 @@ import com.fairylandfuture.gateway.common.enums.CertificateState;
 import com.fairylandfuture.gateway.common.support.Pem;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
 import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpMethod;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.yaml.snakeyaml.Yaml;
 
 import java.nio.charset.StandardCharsets;
@@ -25,6 +27,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executors;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.within;
@@ -37,6 +40,10 @@ class CertificateTest extends IntegrationTest {
     CertificateIssuer worker;
     @Autowired
     CertificateRepository certificates;
+    @Autowired
+    CertificateServiceApplication service;
+    @Autowired
+    TransactionTemplate transaction;
 
     private static Instant in(Duration duration) {
         return Instant.now().plus(duration);
@@ -222,6 +229,21 @@ class CertificateTest extends IntegrationTest {
         assertThat(status().getNextAttemptAt()).isCloseTo(in(Duration.ofDays(2)), within(1, ChronoUnit.MINUTES));
     }
 
+    /**
+     * 大量域名一起签发时会多次遇到频率限制,不能因此越等越久。
+     */
+    @Test
+    void repeatedRateLimitsDoNotIncreaseTheDelay() {
+        acme.rateLimited = true;
+        acme.retryAfter = Duration.ofMinutes(1);
+        createSite(DOMAIN, "/", "a");
+        for (int i = 0; i < 4; i++) {
+            makeDue();
+            worker.runOnce();
+            assertThat(status().getNextAttemptAt()).isCloseTo(in(Duration.ofMinutes(15)), within(1, ChronoUnit.MINUTES));
+        }
+    }
+
     @Test
     void recordsFailureWhenKongDoesNotLoadTheCertificate() {
         createSite(DOMAIN, "/", "a");
@@ -254,8 +276,143 @@ class CertificateTest extends IntegrationTest {
         worker.runOnce();
         call(HttpMethod.DELETE, "/api/v1/sites/1", null);
         assertThat(count("certificates")).isZero();
-        assertThat(kong.config).doesNotContain("certificates:");
+        assertThat(kong.config).doesNotContain("certificates:", "PRIVATE KEY");
         assertThat(list()).hasStatus(404);
+    }
+
+    // ---------- 单个域名重试 ----------
+
+    @Test
+    void retriesOneDomainWithItsOwnCooldown() {
+        acme.unreachable.addAll(List.of("b.example.com", "c.example.com"));
+        createSite(DOMAIN + "\",\"b.example.com\",\"c.example.com", "/", "a");
+        worker.runOnce();
+        jdbc.sql("update certificates set last_attempt_at = now() - interval '16 minutes' where domain = 'b.example.com'")
+                .update();
+
+        MvcTestResult cooling = retry("c.example.com");
+        assertThat(cooling).hasStatus(409).bodyJson().isLenientlyEqualTo("{\"errorCode\":\"RETRY_COOLDOWN\"}");
+        String retryAt = JsonPath.read(text(cooling), "$.details.retryAt");
+        assertThat(Instant.parse(retryAt)).isCloseTo(in(Duration.ofMinutes(15)), within(1, ChronoUnit.MINUTES));
+
+        acme.unreachable.clear();
+        assertThat(retry("B.example.com")).hasStatusOk().bodyText().contains("\"domain\":\"b.example.com\"");
+        worker.runOnce();
+        assertThat(certificates.findStatuses(1)).extracting(CertificateStatus::getState).containsExactly(
+                CertificateState.ACTIVE, CertificateState.ACTIVE, CertificateState.FAILED);
+    }
+
+    @Test
+    void explainsWhyADomainCannotBeRetried() {
+        createSite(DOMAIN, "/", "a");
+        createSite("b.example.com", "/", "a");
+        assertThat(retry(DOMAIN)).hasStatus(409).bodyText().contains("NO_FAILED_CERTIFICATE");
+        worker.runOnce();
+        assertThat(retry(DOMAIN)).hasStatus(409).bodyText().contains("NO_FAILED_CERTIFICATE");
+        assertThat(retry("b.example.com")).as("属于其他站点").hasStatus(404).bodyText().contains("DOMAIN_NOT_FOUND");
+    }
+
+    /**
+     * 后台任务运行时,另一个请求正在移除域名,还没有提交。
+     */
+    @Test
+    void removingDomainDoesNotInterruptOthers() throws Exception {
+        createSite(DOMAIN + "\",\"b.example.com", "/", "a");
+        try (var pool = Executors.newSingleThreadExecutor()) {
+            transaction.executeWithoutResult(status -> {
+                jdbc.sql("delete from site_domains where domain = ?").param(DOMAIN).update();
+                assertThat(pool.submit(() -> certificates.createMissing(null))).succeedsWithin(Duration.ofSeconds(5));
+            });
+        }
+        assertThat(jdbc.sql("select domain from certificates").query(String.class).list()).containsExactly("b.example.com");
+    }
+
+    @Test
+    void failedRenewalDoesNotAffectOtherDomains() {
+        createSite("bad.example.com\",\"" + DOMAIN, "/", "a");
+        worker.runOnce();
+        acme.unreachable.add("bad.example.com");
+        makeDue();
+        worker.runOnce();
+        assertThat(certificates.findStatuses(1)).extracting(CertificateStatus::getLastError)
+                .satisfiesExactly(bad -> assertThat(bad).contains("Connection refused"), good -> assertThat(good).isNull());
+        assertThat(acme.issued).isEqualTo(3);
+        assertThat(kongCertificates()).hasSize(2);
+    }
+
+    // ---------- 移除域名后保留证书 ----------
+
+    @Test
+    void reusesCertificateWhenDomainComesBack() {
+        createSite(DOMAIN + "\",\"b.example.com", "/", "a");
+        worker.runOnce();
+        Instant renewal = status().getNextAttemptAt();
+
+        assertThat(call(HttpMethod.DELETE, "/api/v1/sites/1/domains/" + DOMAIN, null)).hasStatus(204);
+        assertThat(kongCertificates()).hasSize(1);
+        assertThat(call(HttpMethod.POST, "/api/v1/sites/1/domains", "{\"domains\":[\"" + DOMAIN + "\"]}")).hasStatusOk();
+        assertThat(kongCertificates()).as("重新绑定后立即使用").hasSize(2);
+        assertThat(count("retained_certificates")).isZero();
+        worker.runOnce();
+        assertThat(acme.issued).isEqualTo(2);
+        assertThat(certificates.findStatuses(1)).allSatisfy(status ->
+                assertThat(status.getState()).isEqualTo(CertificateState.ACTIVE));
+        assertThat(certificates.findStatuses(1).getLast().getNextAttemptAt()).isEqualTo(renewal);
+
+        // 修改站点和删除站点也一样
+        call(HttpMethod.PUT, "/api/v1/sites/1", site("b.example.com", "/", "a"));
+        createSite(DOMAIN, "/", "a");
+        call(HttpMethod.DELETE, "/api/v1/sites/2", null);
+        call(HttpMethod.PUT, "/api/v1/sites/1", site("b.example.com\",\"" + DOMAIN, "/", "a"));
+        worker.runOnce();
+        assertThat(acme.issued).isEqualTo(2);
+        assertThat(kongCertificates()).hasSize(2);
+    }
+
+    @Test
+    void doesNotReuseCertificateOfAnotherUser() {
+        long bob = createUser("bob");
+        createSite(DOMAIN, "/", "a");
+        worker.runOnce();
+        call(HttpMethod.DELETE, "/api/v1/sites/1", null);
+
+        call(HttpMethod.POST, "/api/v1/sites", site(DOMAIN, "/", "a").replaceFirst("\\{", "{\"owner\":\"bob\","));
+        assertThat(kong.config).doesNotContain("certificates:");
+        worker.runOnce();
+        assertThat(acme.issued).isEqualTo(2);
+
+        call(HttpMethod.DELETE, "/api/v1/sites/2", null);
+        assertThat(count("retained_certificates")).isEqualTo(2);
+        assertThat(call(HttpMethod.DELETE, "/api/v1/users/" + bob, null)).hasStatus(204);
+        assertThat(count("retained_certificates")).as("删除用户时一起删除").isEqualTo(1);
+    }
+
+    @Test
+    void retainedCertificatesExpire() {
+        createSite(DOMAIN, "/", "a");
+        worker.runOnce();
+        call(HttpMethod.DELETE, "/api/v1/sites/1", null);
+        service.purgeRetained();
+        assertThat(count("retained_certificates")).isEqualTo(1);
+
+        jdbc.sql("update retained_certificates set removed_at = now() - interval '169 hours'").update();
+        createSite(DOMAIN, "/", "a");
+        assertThat(kong.config).as("超过 7 天,不再使用").doesNotContain("certificates:");
+        service.purgeRetained();
+        assertThat(count("retained_certificates")).isZero();
+    }
+
+    private long createUser(String name) {
+        return ((Number) JsonPath.read(text(call(HttpMethod.POST, "/api/v1/users",
+                "{\"name\":\"" + name + "\",\"role\":\"USER\"}")), "$.data.id")).longValue();
+    }
+
+    private static String text(MvcTestResult result) {
+        return new String(result.getResponse().getContentAsByteArray(), StandardCharsets.UTF_8);
+    }
+
+    private MvcTestResult retry(String domain) {
+        return call(HttpMethod.POST, "/api/v1/sites/1/certificates/" + domain + "/retry", null);
     }
 
     private MvcTestResult list() {

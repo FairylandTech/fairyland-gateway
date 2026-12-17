@@ -36,6 +36,8 @@ public class SiteResponse {
     private final List<RuleResponse> rules;
     @Schema(description = "正在使用的静态文件版本,没有发布过时为 null")
     private final Integer currentRelease;
+    @Schema(description = "调用方自己的标识,没有设置时为 null")
+    private final String externalRef;
     @Schema(description = "创建时间")
     private final Instant createdAt;
     @Schema(description = "修改时间,只切换发布版本时不变")
@@ -45,7 +47,7 @@ public class SiteResponse {
         return new SiteResponse(site.getId(), site.getName(), site.getOwner(), site.getDomains(), site.isForceHttps(),
                 site.getIpAllow(), site.getIpDeny(),
                 site.getRules().stream().map(RuleResponse::of).toList(), site.getCurrentRelease(),
-                site.getCreatedAt(), site.getUpdatedAt());
+                site.getExternalRef(), site.getCreatedAt(), site.getUpdatedAt());
     }
 
     /**
@@ -72,11 +74,13 @@ public class SiteResponse {
         private final RateLimitPayload rateLimit;
         @Schema(description = "等待后端返回数据的最长秒数,没有设置时不返回")
         private final Integer readTimeout;
+        @Schema(description = "查找文件前是否先去掉 path,只用于 STATIC。path 为 / 时没有区别")
+        private final Boolean stripPrefix;
 
         static RuleResponse of(RuleResult rule) {
             return new RuleResponse(rule.getPath(), rule.getType(), rule.getUpstream(),
                     rule.getWebsocket(), rule.getSpaFallback(), rule.getRequireKey(),
-                    RateLimitPayload.of(rule.getRateLimit()), rule.getReadTimeout());
+                    RateLimitPayload.of(rule.getRateLimit()), rule.getReadTimeout(), rule.getStripPrefix());
         }
     }
 }

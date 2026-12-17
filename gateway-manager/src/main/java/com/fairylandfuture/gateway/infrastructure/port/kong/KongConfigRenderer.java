@@ -7,6 +7,7 @@ import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.IpAccess;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.RulePath;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteAccessKey;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import com.fairylandfuture.gateway.domain.model.upstream.UpstreamDomain;
@@ -86,8 +87,11 @@ class KongConfigRenderer {
             services.add(adminApi(admin, adminDomain.getAllow()));
         }
         for (SiteDomain site : sites) {
+            if (site.getDomains().isEmpty()) {
+                continue; // 没有域名的路由会匹配所有请求
+            }
             for (int i = 0; i < site.getRules().size(); i++) {
-                services.add(service(site, i + 1, site.getRules().get(i), secured));
+                addServices(services, site, i + 1, site.getRules().get(i), secured);
             }
         }
         if (!services.isEmpty()) {
@@ -113,8 +117,60 @@ class KongConfigRenderer {
         return map;
     }
 
-    private Map<String, Object> service(SiteDomain site, int number, SiteRule rule, Set<String> secured) {
+    /**
+     * 一条规则的服务。路径按完整的路径段匹配:/auth 匹配 /auth 和 /auth/…,不匹配 /authorize。
+     * 同一站点里还有只差末尾 / 的规则时,各自只匹配自己的写法。
+     */
+    private void addServices(List<Object> services, SiteDomain site, int number, SiteRule rule, Set<String> secured) {
         String name = "site-" + site.getId() + "-" + number;
+        RulePath path = rule.getPath();
+        boolean stripped = rule.isStripPrefix() && !path.isRoot();
+        List<String> paths = new ArrayList<>();
+        if (!path.endsWithSlash() && !stripped) {
+            paths.add(exactly(path));
+        }
+        if (path.endsWithSlash() || !hasRule(site, path.withSlash())) {
+            paths.add(path.withSlash().getValue());
+        }
+        if (!paths.isEmpty()) {
+            services.add(service(name, site, rule, paths, stripped, secured));
+        }
+        // 没有末尾的 / 时,网页里的相对地址会指向上一级,所以先跳转
+        if (stripped && (!path.endsWithSlash() || !hasRule(site, path.withoutSlash()))) {
+            services.add(slashRedirect(name + "-slash", site, rule, secured));
+        }
+    }
+
+    private static boolean hasRule(SiteDomain site, RulePath path) {
+        return site.getRules().stream().anyMatch(rule -> rule.getPath().equals(path));
+    }
+
+    /**
+     * ~ 开头的是正则,只匹配这一个路径。它的优先级高于普通前缀,但不会抢走其他规则的请求。
+     */
+    private static String exactly(RulePath path) {
+        return "~" + path.withoutSlash().getValue().replace(".", "\\.") + "$";
+    }
+
+    /**
+     * 把 /docs 跳转到 /docs/。由 deploy/nginx/default.conf 生成跳转的响应。
+     */
+    private Map<String, Object> slashRedirect(String name, SiteDomain site, SiteRule rule, Set<String> secured) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("name", name);
+        map.put("url", "http://static:8080/slash");
+        map.put("connect_timeout", CONNECT_TIMEOUT);
+        map.put("read_timeout", TIMEOUT);
+        map.put("write_timeout", TIMEOUT);
+        map.put("routes", routes(name, site, rule, List.of(exactly(rule.getPath())), false, secured));
+        if (!site.getIpAccess().isUnrestricted()) {
+            map.put("plugins", List.of(ipRestriction(site.getIpAccess())));
+        }
+        return map;
+    }
+
+    private Map<String, Object> service(String name, SiteDomain site, SiteRule rule, List<String> paths,
+                                        boolean stripped, Set<String> secured) {
         int timeout = rule.isWebsocket() ? WEBSOCKET_TIMEOUT : TIMEOUT;
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", name);
@@ -134,15 +190,27 @@ class KongConfigRenderer {
         map.put("connect_timeout", CONNECT_TIMEOUT);
         map.put("read_timeout", rule.getReadTimeout() == null ? timeout : rule.getReadTimeout() * 1000);
         map.put("write_timeout", timeout);
-        // 每个域名单独一条路由:同一站点里可能有的域名已有证书,有的还没有
-        map.put("routes", site.getDomains().stream().map(DomainName::getValue)
-                .map(domain -> route(name, domain, rule, site.isForceHttps() && secured.contains(domain)))
-                .toList());
+        map.put("routes", routes(name, site, rule, paths, stripped, secured));
         List<Object> plugins = plugins(site, rule);
         if (!plugins.isEmpty()) {
             map.put("plugins", plugins);
         }
         return map;
+    }
+
+    /**
+     * 每个域名单独一条路由:同一站点里可能有的域名已有证书,有的还没有。
+     */
+    private List<Object> routes(String serviceName, SiteDomain site, SiteRule rule, List<String> paths,
+                                boolean stripped, Set<String> secured) {
+        List<Object> routes = new ArrayList<>();
+        for (DomainName name : site.getDomains()) {
+            String domain = name.getValue();
+            boolean httpsOnly = site.isForceHttps() && secured.contains(domain);
+            // 每次复制一份,原因见 ipRestriction
+            routes.add(route(serviceName, domain, rule, new ArrayList<>(paths), stripped, httpsOnly));
+        }
+        return routes;
     }
 
     private List<Object> plugins(SiteDomain site, SiteRule rule) {
@@ -209,11 +277,12 @@ class KongConfigRenderer {
         return map;
     }
 
-    private Map<String, Object> route(String serviceName, String domain, SiteRule rule, boolean httpsOnly) {
+    private Map<String, Object> route(String serviceName, String domain, SiteRule rule, List<String> paths,
+                                      boolean stripped, boolean httpsOnly) {
         Map<String, Object> map = new LinkedHashMap<>();
         map.put("name", serviceName + "-" + domain);
         map.put("hosts", List.of(domain));
-        map.put("paths", List.of(rule.getPath().getValue()));
+        map.put("paths", paths);
         if (httpsOnly) {
             map.put("protocols", List.of("https"));
             // 需要密钥时不跳转:误用 HTTP 的话,密钥已经明文发出,应该让调用方直接报错
@@ -221,7 +290,7 @@ class KongConfigRenderer {
         } else {
             map.put("protocols", List.of("http", "https"));
         }
-        map.put("strip_path", false);
+        map.put("strip_path", stripped);
         map.put("preserve_host", true);
         return map;
     }

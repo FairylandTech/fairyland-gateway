@@ -52,6 +52,28 @@ public final class RulePath {
         return new RulePath(value);
     }
 
+    public boolean isRoot() {
+        return value.equals("/");
+    }
+
+    public boolean endsWithSlash() {
+        return value.endsWith("/");
+    }
+
+    /**
+     * 末尾带 / 的写法,匹配它下面的全部路径。
+     */
+    public RulePath withSlash() {
+        return endsWithSlash() ? this : new RulePath(value + "/");
+    }
+
+    /**
+     * 末尾不带 / 的写法。根路径没有这种写法,返回它自己。
+     */
+    public RulePath withoutSlash() {
+        return isRoot() || !endsWithSlash() ? this : new RulePath(value.substring(0, value.length() - 1));
+    }
+
     @Override
     public String toString() {
         return value;

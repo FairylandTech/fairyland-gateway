@@ -43,7 +43,8 @@ class ErrorResponseTest extends IntegrationTest {
 
         assertThat(response.statusCode()).isEqualTo(500);
         Map<String, Object> body = JsonPath.read(response.body(), "$");
-        assertThat(body).containsOnlyKeys("code", "message", "data", "traceId")
+        assertThat(body).containsOnlyKeys("code", "message", "data", "traceId", "errorCode")
+                .containsEntry("errorCode", "INTERNAL_ERROR")
                 .containsEntry("code", 500)
                 .containsEntry("message", ApiExceptionHandler.INTERNAL_ERROR)
                 .containsEntry("data", null)

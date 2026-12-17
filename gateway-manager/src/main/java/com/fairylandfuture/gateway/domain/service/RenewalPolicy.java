@@ -18,6 +18,10 @@ public final class RenewalPolicy {
      */
     public static final Duration CHECK_INTERVAL = Duration.ofHours(12);
     /**
+     * 域名还没有解析到本网关时,多久重新检查一次。
+     */
+    public static final Duration DNS_CHECK_INTERVAL = Duration.ofMinutes(5);
+    /**
      * 连续失败后的等待时间。Let's Encrypt 限制同一域名每小时最多 5 次验证失败。
      */
     private static final List<Duration> BACKOFF = List.of(

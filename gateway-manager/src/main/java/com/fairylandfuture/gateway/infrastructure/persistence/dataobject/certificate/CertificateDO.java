@@ -38,4 +38,6 @@ public class CertificateDO extends BaseDO {
     private Instant nextAttemptAt;
     @TableField("renewal_checked_at")
     private Instant renewalCheckedAt;
+    @TableField("waiting_dns")
+    private Boolean waitingDns;
 }

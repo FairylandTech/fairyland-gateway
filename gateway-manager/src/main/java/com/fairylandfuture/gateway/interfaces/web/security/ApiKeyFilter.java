@@ -4,6 +4,7 @@ import com.fairylandfuture.gateway.application.contract.command.AuditCommand;
 import com.fairylandfuture.gateway.application.contract.shared.CurrentUser;
 import com.fairylandfuture.gateway.application.service.AuditServiceApplication;
 import com.fairylandfuture.gateway.application.service.AuthenticationServiceApplication;
+import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.response.Response;
 import com.fairylandfuture.gateway.common.support.LogText;
 import com.fairylandfuture.gateway.interfaces.web.shared.CallerAttribute;
@@ -77,7 +78,7 @@ class ApiKeyFilter extends OncePerRequestFilter {
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         json.writeValue(response.getWriter(),
-                Response.error(HttpServletResponse.SC_UNAUTHORIZED, "API Key 缺失或不正确"));
+                Response.error(HttpServletResponse.SC_UNAUTHORIZED, ErrorCode.UNAUTHORIZED, "API Key 缺失或不正确"));
     }
 
     private void record(HttpServletRequest request, int status, CurrentUser caller) {

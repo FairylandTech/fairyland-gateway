@@ -67,17 +67,21 @@ gateway:
   admin-domain: ${GATEWAY_ADMIN_DOMAIN:}
   # 允许访问管理域名的 IP 或网段,逗号分隔,为空时不限制
   admin-allow: ${GATEWAY_ADMIN_ALLOW:}
+  # 本网关的公网 IP,逗号分隔。设置后,域名解析到这些 IP 时才申请证书。为空时不检查
+  public-ips: ${GATEWAY_PUBLIC_IPS:}
+  # 单个站点最多绑定的域名数
+  max-domains: ${SITE_MAX_DOMAINS:1000}
   # 加密数据库里的私钥,64 个十六进制字符。丢失后已有私钥无法解密
   master-key: ${GATEWAY_MASTER_KEY:}
   kong-admin-url: ${KONG_ADMIN_URL:http://172.30.0.10:8001}
   kong-config-file: ${KONG_CONFIG_FILE:/gateway/kong/kong.yml}
   sites-dir: ${SITES_DIR:/gateway/sites}
   release:
-    max-upload: 200MB
-    max-extracted: 1GB
-    max-files: 20000
+    max-upload: ${RELEASE_MAX_UPLOAD:200MB}
+    max-extracted: ${RELEASE_MAX_EXTRACTED:1GB}
+    max-files: ${RELEASE_MAX_FILES:20000}
     # 每个站点保留的版本数
-    keep: 5
+    keep: ${RELEASE_KEEP:5}
   # 不允许登记为后端的地址:网关自己的服务名、容器名和内部网段
   reserved-hosts: >-
     kong,manager,static,postgres,
@@ -93,3 +97,5 @@ gateway:
     directory: ${ACME_DIRECTORY:acme://letsencrypt.org/staging}
     email: ${ACME_EMAIL:}
     check-interval: 15s
+    # 域名移除后,证书保留多久。期间同一用户重新绑定时直接使用。0 表示不保留
+    retain-removed: ${CERTIFICATE_RETENTION:7d}

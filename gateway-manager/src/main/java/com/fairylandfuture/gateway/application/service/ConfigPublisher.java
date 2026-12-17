@@ -16,6 +16,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 
 /**
@@ -40,11 +41,21 @@ public class ConfigPublisher {
      * 修改失败或 Kong 不接受时,数据库回滚并抛出异常。
      */
     public <T> T change(Supplier<T> change) {
+        return change(change, result -> true);
+    }
+
+    /**
+     * changed 用修改的结果判断有没有实际改动,没有时不重新下发。
+     */
+    public <T> T change(Supplier<T> change, Predicate<T> changed) {
         long start = System.nanoTime();
         return transaction.execute(status -> {
             lock.acquire();
             long locked = System.nanoTime();
             T result = change.get();
+            if (!changed.test(result)) {
+                return result;
+            }
             proxy.apply(snapshot());
             log.info("配置已下发,等待其他修改 {} ms,处理 {} ms",
                     Elapsed.millisBetween(start, locked), Elapsed.millisSince(locked));

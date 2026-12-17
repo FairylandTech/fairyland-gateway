@@ -18,6 +18,9 @@ services:
       # 只监听 control-net 的地址
       KONG_ADMIN_LISTEN: "${KONG_ADMIN_IP:-172.30.0.10}:8001"
       KONG_ADMIN_GUI_LISTEN: "off"
+      # 整份配置一次提交,包含全部证书。默认上限是 10 MB,大约 2500 个域名就会超过
+      KONG_NGINX_ADMIN_CLIENT_MAX_BODY_SIZE: "64m"
+      KONG_NGINX_ADMIN_CLIENT_BODY_BUFFER_SIZE: "64m"
       # 后端容器重建换 IP 后,最多约 10 秒更新地址
       KONG_DNS_VALID_TTL: "10"
       KONG_HEADERS: "off"
@@ -87,6 +90,13 @@ services:
       ACME_TERMS_AGREED: "${ACME_TERMS_AGREED:-false}"
       ACME_DIRECTORY: "${ACME_DIRECTORY:-acme://letsencrypt.org/staging}"
       ACME_EMAIL: "${ACME_EMAIL:-}"
+      GATEWAY_PUBLIC_IPS: "${GATEWAY_PUBLIC_IPS:-}"
+      CERTIFICATE_RETENTION: "${CERTIFICATE_RETENTION:-7d}"
+      SITE_MAX_DOMAINS: "${SITE_MAX_DOMAINS:-1000}"
+      RELEASE_MAX_UPLOAD: "${RELEASE_MAX_UPLOAD:-200MB}"
+      RELEASE_MAX_EXTRACTED: "${RELEASE_MAX_EXTRACTED:-1GB}"
+      RELEASE_MAX_FILES: "${RELEASE_MAX_FILES:-20000}"
+      RELEASE_KEEP: "${RELEASE_KEEP:-5}"
       KONG_ADMIN_URL: "http://${KONG_ADMIN_IP:-172.30.0.10}:8001"
       CONTROL_SUBNET: "${CONTROL_SUBNET:-172.30.0.0/24}"
       # 这些容器名不允许登记为后端

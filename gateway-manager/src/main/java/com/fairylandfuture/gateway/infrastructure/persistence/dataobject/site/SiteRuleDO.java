@@ -41,4 +41,6 @@ public class SiteRuleDO extends BaseDO {
     private Integer limitHour;
     @TableField("read_timeout")
     private Integer readTimeout;
+    @TableField("strip_prefix")
+    private Boolean stripPrefix;
 }

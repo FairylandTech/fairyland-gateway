@@ -1,5 +1,6 @@
 package com.fairylandfuture.gateway.infrastructure.port.storage;
 
+import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import com.fairylandfuture.gateway.infrastructure.config.GatewayProperties;
 import lombok.AllArgsConstructor;
@@ -8,6 +9,7 @@ import lombok.RequiredArgsConstructor;
 import org.apache.commons.compress.archivers.zip.ZipArchiveEntry;
 import org.apache.commons.compress.archivers.zip.ZipFile;
 import org.springframework.stereotype.Component;
+import org.springframework.util.unit.DataSize;
 
 import java.io.EOFException;
 import java.io.IOException;
@@ -20,6 +22,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.util.Arrays;
 import java.util.Enumeration;
+import java.util.Map;
 import java.util.zip.ZipException;
 
 /**
@@ -30,21 +33,33 @@ import java.util.zip.ZipException;
 class ReleaseArchive {
 
     private static final String INDEX = "index.html";
+    /**
+     * 文件系统的上限是 4096 字节,还要留出站点目录的长度。
+     */
+    private static final int MAX_PATH_LENGTH = 1000;
     private final GatewayProperties properties;
+
+    private static DomainException invalid(String message) {
+        return DomainException.invalid(ErrorCode.PACKAGE_INVALID, message, Map.of());
+    }
+
+    private static DomainException tooLarge(String message, String limitName, Object limit) {
+        return DomainException.invalid(ErrorCode.PACKAGE_TOO_LARGE, message, Map.of(limitName, limit));
+    }
 
     private static Path resolve(Path target, ZipArchiveEntry entry) {
         String name = entry.getName();
         if (entry.isUnixSymlink()) {
-            throw DomainException.invalid("zip 中不能包含符号链接:" + name);
+            throw invalid("zip 中不能包含符号链接:" + name);
         }
         String path = entry.isDirectory() ? name.substring(0, name.length() - 1) : name;
-        boolean safe = !path.isEmpty() && path.chars().noneMatch(c -> c == '\\' || Character.isISOControl(c))
+        boolean safe = !path.isEmpty() && path.length() <= MAX_PATH_LENGTH && path.chars().noneMatch(c -> c == '\\' || Character.isISOControl(c))
                 && Arrays.stream(path.split("/", -1))
                 .noneMatch(part -> part.isEmpty() || part.equals(".") || part.equals("..")
                         || part.getBytes(StandardCharsets.UTF_8).length > 255);
         Path resolved = safe ? target.resolve(path).normalize() : null;
         if (resolved == null || !resolved.startsWith(target) || resolved.equals(target)) {
-            throw DomainException.invalid("zip 中有不允许的路径:" + name);
+            throw invalid("zip 中有不允许的路径:" + name);
         }
         return resolved;
     }
@@ -59,11 +74,11 @@ class ReleaseArchive {
         while (entries.hasMoreElements()) {
             String name = entries.nextElement().getName();
             if (name.endsWith("/" + INDEX) && name.indexOf('/') == name.length() - INDEX.length() - 1) {
-                throw DomainException.invalid("index.html 应在 zip 的根目录,现在位于 " + name
+                throw invalid("index.html 应在 zip 的根目录,现在位于 " + name
                         + "。请进入该目录后再压缩其中的内容");
             }
         }
-        throw DomainException.invalid("zip 的根目录没有 index.html");
+        throw invalid("zip 的根目录没有 index.html");
     }
 
     /**
@@ -80,6 +95,7 @@ class ReleaseArchive {
         GatewayProperties.Release limits = properties.getRelease();
         long size = 0;
         int count = 0;
+        int directories = 0;
         try (ZipFile file = ZipFile.builder().setPath(zip).get()) {
             checkIndex(file);
             Enumeration<ZipArchiveEntry> entries = file.getEntries();
@@ -90,22 +106,25 @@ class ReleaseArchive {
                 }
                 Path path = resolve(target, entry);
                 if (entry.isDirectory()) {
+                    if (++directories > limits.getMaxFiles()) {
+                        throw tooLarge("目录数量超过 " + limits.getMaxFiles(), "maxFiles", limits.getMaxFiles());
+                    }
                     Files.createDirectories(path);
                     continue;
                 }
                 if (++count > limits.getMaxFiles()) {
-                    throw DomainException.invalid("文件数量超过 " + limits.getMaxFiles());
+                    throw tooLarge("文件数量超过 " + limits.getMaxFiles(), "maxFiles", limits.getMaxFiles());
                 }
                 if (!file.canReadEntryData(entry)) {
-                    throw DomainException.invalid("不支持加密或该压缩方式的文件:" + entry.getName());
+                    throw invalid("不支持加密或该压缩方式的文件:" + entry.getName());
                 }
                 Files.createDirectories(path.getParent());
                 size += copy(file, entry, path, limits.getMaxExtracted().toBytes() - size);
             }
         } catch (ZipException | EOFException e) {
-            throw DomainException.invalid("zip 文件已损坏或格式不正确");
+            throw invalid("zip 文件已损坏或格式不正确");
         } catch (FileAlreadyExistsException e) {
-            throw DomainException.invalid("zip 中有重复的路径:" + target.relativize(Path.of(e.getFile())));
+            throw invalid("zip 中有重复的路径:" + target.relativize(Path.of(e.getFile())));
         }
         return new Content(size, count);
     }
@@ -119,7 +138,8 @@ class ReleaseArchive {
             while ((read = in.read(buffer)) > 0) {
                 copied += read;
                 if (copied > remaining) { // 按实际写入量计算,不相信 zip 里声明的大小
-                    throw DomainException.invalid("解压后超过 " + properties.getRelease().getMaxExtracted().toMegabytes() + " MB");
+                    DataSize max = properties.getRelease().getMaxExtracted();
+                    throw tooLarge("解压后超过 " + max.toMegabytes() + " MB", "maxExtractedBytes", max.toBytes());
                 }
                 out.write(buffer, 0, read);
             }

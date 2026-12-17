@@ -17,11 +17,16 @@ public class CertificateStatus {
     private final Instant expiresAt;
     private final Instant nextAttemptAt;
     private final String lastError;
+    private final Instant lastAttemptAt;
+    /**
+     * 域名还没有解析到本网关,没有向证书机构申请。这时 lastError 是解析情况,不算失败。
+     */
+    private final boolean waitingDns;
 
     public CertificateState getState() {
         if (expiresAt != null) {
             return expiresAt.isAfter(Instant.now()) ? CertificateState.ACTIVE : CertificateState.EXPIRED;
         }
-        return lastError == null ? CertificateState.PENDING : CertificateState.FAILED;
+        return lastError == null || waitingDns ? CertificateState.PENDING : CertificateState.FAILED;
     }
 }

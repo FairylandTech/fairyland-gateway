@@ -185,7 +185,8 @@ async function sitesPage() {
     return [head('站点', button('新建站点', () => location.hash = '#/sites/new', 'primary')),
         panel(null, table(sites, '还没有站点。新建站点并绑定域名后,就可以转发请求或发布网页。',
             ['名称', site => h('a', {href: '#/sites/' + site.id}, site.name)],
-            ['域名', site => site.domains.map(domain => h('div', {className: 'mono'}, domain))],
+            ['域名', site => [...site.domains.slice(0, 5).map(domain => h('div', {className: 'mono'}, domain)),
+                site.domains.length > 5 && h('div', {className: 'muted'}, `等 ${site.domains.length} 个`)]],
             ['访问控制', protection],
             me.role === 'ADMIN' ? ['所有者', site => site.owner] : ['规则', site => `${site.rules.length} 条`],
             ['更新时间', site => time(site.updatedAt), 'time']))];
@@ -297,7 +298,7 @@ async function sitePage(id) {
         site.rules.some(rule => rule.type === 'STATIC') && refreshable(refresh => releasesPanel(base, refresh)),
         refreshable(refresh => certificatesPanel(base, refresh))]);
     return [
-        head(site.name, button('删除站点', () => confirmThen('删除站点', `“${site.name}”的域名会立即停止访问,证书、访问密钥和已发布的文件也会删除,不能恢复。`,
+        head(site.name, button('删除站点', () => confirmThen('删除站点', `“${site.name}”的域名会立即停止访问,访问密钥和已发布的文件也会删除,不能恢复。`,
             '删除站点', async () => {
                 await api('DELETE', base);
                 say('站点已删除');

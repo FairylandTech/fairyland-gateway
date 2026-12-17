@@ -74,7 +74,7 @@ class TraceTest extends IntegrationTest {
         createUpstream("a", "a:80");
         assertThat(createSite("a.example.com", "/", "x\\nforged")).hasStatus(422);
 
-        assertThat(line(output, "请求被拒绝,INVALID")).contains("x forged");
+        assertThat(line(output, "请求被拒绝,UPSTREAM_NOT_FOUND")).contains("x forged");
     }
 
     @Test

@@ -9,7 +9,6 @@ import lombok.Getter;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.stream.Collectors;
 
 /**
  * 站点,聚合根。包含绑定的域名、IP 黑白名单和转发规则。
@@ -40,21 +39,26 @@ public class SiteDomain {
     @Builder.Default
     private IpAccess ipAccess = IpAccess.NONE;
     private List<SiteRule> rules;
+    /**
+     * 调用方自己的标识,同一所有者内不重复,没有设置时为 null。
+     */
+    private String externalRef;
 
     public static SiteDomain create(String name, long ownerId, List<DomainName> domains, boolean forceHttps,
-                                    IpAccess ipAccess, List<SiteRule> rules) {
+                                    IpAccess ipAccess, List<SiteRule> rules, String externalRef) {
         return SiteDomain.builder().name(name).ownerId(ownerId).domains(domains).forceHttps(forceHttps)
-                .ipAccess(ipAccess).rules(rules).enabled(true).build();
+                .ipAccess(ipAccess).rules(rules).externalRef(externalRef).enabled(true).build();
     }
 
     public void modify(String name, long ownerId, List<DomainName> domains, boolean forceHttps,
-                       IpAccess ipAccess, List<SiteRule> rules) {
+                       IpAccess ipAccess, List<SiteRule> rules, String externalRef) {
         this.name = name;
         this.ownerId = ownerId;
         this.domains = domains;
         this.forceHttps = forceHttps;
         this.ipAccess = ipAccess;
         this.rules = rules;
+        this.externalRef = externalRef;
     }
 
     public boolean hasStaticRule() {
@@ -65,11 +69,14 @@ public class SiteDomain {
         return ownerId == userId;
     }
 
+    public boolean hasDomain(DomainName domain) {
+        return domains.contains(domain);
+    }
+
     /**
      * 用于操作日志。
      */
     public String describe() {
-        return "站点 " + name + "(" + domains.stream().map(DomainName::getValue).collect(Collectors.joining("、"))
-                + "),所有者 " + ownerName;
+        return "站点 " + name + "(" + DomainName.summarize(domains) + "),所有者 " + ownerName;
     }
 }

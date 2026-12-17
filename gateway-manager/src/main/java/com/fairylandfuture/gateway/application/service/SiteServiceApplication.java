@@ -6,6 +6,8 @@ import com.fairylandfuture.gateway.application.contract.result.SiteResult;
 import com.fairylandfuture.gateway.application.contract.shared.CurrentUser;
 import com.fairylandfuture.gateway.application.contract.shared.RateLimitSetting;
 import com.fairylandfuture.gateway.application.port.AuditNotes;
+import com.fairylandfuture.gateway.common.enums.ErrorCode;
+import com.fairylandfuture.gateway.common.enums.SiteRuleType;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
@@ -15,15 +17,19 @@ import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.RulePath;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import com.fairylandfuture.gateway.domain.port.ReleaseStorage;
+import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
 import com.fairylandfuture.gateway.domain.repository.SiteRepository;
 import com.fairylandfuture.gateway.domain.repository.UpstreamRepository;
 import com.fairylandfuture.gateway.domain.repository.UserRepository;
+import com.fairylandfuture.gateway.domain.service.CertificateRetention;
+import com.fairylandfuture.gateway.domain.service.DomainQuota;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Service
@@ -36,6 +42,9 @@ public class SiteServiceApplication {
     private final ReleaseStorage releases;
     private final ConfigPublisher publisher;
     private final AdminHost adminDomain;
+    private final CertificateRepository certificates;
+    private final DomainQuota quota;
+    private final CertificateRetention retention;
     private final AuditNotes audit;
 
     private static List<RulePath> parsePaths(SiteCommand command) {
@@ -43,11 +52,19 @@ public class SiteServiceApplication {
     }
 
     /**
-     * 管理员看到全部站点,普通用户只看到自己的。
+     * 空字符串表示没有标识。
      */
-    public List<SiteResult> list(CurrentUser caller) {
+    private static String normalize(String externalRef) {
+        return externalRef == null || externalRef.isBlank() ? null : externalRef.strip();
+    }
+
+    /**
+     * 管理员看到全部站点,普通用户只看到自己的。externalRef 不为 null 时只返回有这个标识的站点。
+     */
+    public List<SiteResult> list(CurrentUser caller, String externalRef) {
         return sites.findAll().stream()
                 .filter(site -> caller.isAdmin() || site.isOwnedBy(caller.getUserId()))
+                .filter(site -> externalRef == null || externalRef.equals(site.getExternalRef()))
                 .map(SiteResult::of).toList();
     }
 
@@ -56,7 +73,7 @@ public class SiteServiceApplication {
     }
 
     private SiteDomain find(long id) {
-        return sites.findById(id).orElseThrow(() -> DomainException.notFound("站点不存在:" + id));
+        return sites.findById(id).orElseThrow(() -> DomainException.siteNotFound(id));
     }
 
     public boolean isOwner(long siteId, CurrentUser caller) {
@@ -67,14 +84,19 @@ public class SiteServiceApplication {
         List<DomainName> domains = DomainName.parseAll(command.getDomains());
         List<RulePath> paths = parsePaths(command);
         IpAccess ipAccess = IpAccess.parse(command.getIpAllow(), command.getIpDeny());
+        String externalRef = normalize(command.getExternalRef());
+        quota.check(domains.size());
         SiteDomain created = publisher.change(() -> {
-            checkAvailable(domains, null);
             long ownerId = resolveOwner(caller, command.getOwner(), caller.getUserId());
-            long id = sites.add(SiteDomain.create(
-                    command.getName(), ownerId, domains, command.isForceHttps(), ipAccess, toRules(command, paths)));
+            // 先检查标识:重复提交同一个请求时,应该得到已有站点的编号,而不是域名冲突
+            checkExternalRef(ownerId, externalRef, null);
+            checkAvailable(domains, null);
+            long id = sites.add(SiteDomain.create(command.getName(), ownerId, domains, command.isForceHttps(), ipAccess,
+                    toRules(command, paths, List.of()), externalRef));
+            certificates.reuseRetained(id, retention.cutoff());
             return noted(find(id));
         });
-        log.info("站点 {} 已创建,域名 {},所有者 {}", created.getId(), created.getDomains(), created.getOwnerName());
+        log.info("站点 {} 已创建,域名 {},所有者 {}", created.getId(), DomainName.summarize(created.getDomains()), created.getOwnerName());
         return SiteResult.of(created);
     }
 
@@ -82,22 +104,28 @@ public class SiteServiceApplication {
         List<DomainName> domains = DomainName.parseAll(command.getDomains());
         List<RulePath> paths = parsePaths(command);
         IpAccess ipAccess = IpAccess.parse(command.getIpAllow(), command.getIpDeny());
+        quota.check(domains.size());
         SiteDomain updated = publisher.change(() -> {
             SiteDomain site = find(id);
             long ownerId = resolveOwner(caller, command.getOwner(), site.getOwnerId());
             checkAvailable(domains, id);
+            String externalRef = command.getExternalRef() == null
+                    ? site.getExternalRef() : normalize(command.getExternalRef());
+            checkExternalRef(ownerId, externalRef, id);
+            certificates.retain(site.getDomains().stream().filter(domain -> !domains.contains(domain)).toList());
             site.modify(command.getName(), ownerId, domains, command.isForceHttps(), ipAccess,
-                    toRules(command, paths));
+                    toRules(command, paths, site.getRules()), externalRef);
             sites.update(site);
+            certificates.reuseRetained(id, retention.cutoff());
             return noted(find(id));
         });
-        log.info("站点 {} 已修改,域名 {},所有者 {}", id, updated.getDomains(), updated.getOwnerName());
+        log.info("站点 {} 已修改,域名 {},所有者 {}", id, DomainName.summarize(updated.getDomains()), updated.getOwnerName());
         return SiteResult.of(updated);
     }
 
     public void delete(long id) {
         publisher.change(() -> {
-            noted(find(id));
+            certificates.retain(noted(find(id)).getDomains());
             sites.remove(id);
             return null;
         });
@@ -117,31 +145,50 @@ public class SiteServiceApplication {
 
     private void checkAvailable(List<DomainName> domains, Long exceptSiteId) {
         if (domains.stream().anyMatch(adminDomain::matches)) {
-            throw DomainException.conflict("该域名保留给管理 API");
+            throw DomainException.conflict(ErrorCode.DOMAIN_CONFLICT, "该域名保留给管理 API",
+                    Map.of("domains", List.of(adminDomain.getName().orElseThrow().getValue())));
         }
         List<String> occupied = sites.findOccupied(domains, exceptSiteId);
         if (!occupied.isEmpty()) {
-            throw DomainException.conflict("域名已被占用:" + String.join("、", occupied));
+            throw DomainException.conflict(ErrorCode.DOMAIN_CONFLICT,
+                    "域名已被占用:" + String.join("、", occupied), Map.of("domains", occupied));
         }
     }
 
-    private List<SiteRule> toRules(SiteCommand command, List<RulePath> paths) {
+    /**
+     * 返回已有站点的编号,便于调用方找回。它与这次的站点属于同一个人,不会透露其他用户的信息。
+     */
+    private void checkExternalRef(long ownerId, String externalRef, Long exceptSiteId) {
+        if (externalRef == null) {
+            return;
+        }
+        sites.findIdByExternalRef(ownerId, externalRef).filter(id -> !id.equals(exceptSiteId)).ifPresent(id -> {
+            throw DomainException.conflict(ErrorCode.EXTERNAL_REF_CONFLICT,
+                    "externalRef 已被站点 " + id + " 使用:" + externalRef, Map.of("externalRef", externalRef, "siteId", id));
+        });
+    }
+
+    /**
+     * existing 是站点原来的规则,新建时为空。
+     */
+    private List<SiteRule> toRules(SiteCommand command, List<RulePath> paths, List<SiteRule> existing) {
         List<SiteRule> rules = new ArrayList<>();
         for (int i = 0; i < paths.size(); i++) {
             RuleCommand rule = command.getRules().get(i);
-            rules.add(toRule(rule, paths.get(i)).withRateLimit(toRateLimit(rule.getRateLimit())));
+            rules.add(toRule(rule, paths.get(i), existing).withRateLimit(toRateLimit(rule.getRateLimit())));
         }
         return rules;
     }
 
-    private SiteRule toRule(RuleCommand rule, RulePath path) {
+    private SiteRule toRule(RuleCommand rule, RulePath path, List<SiteRule> existing) {
         return switch (rule.getType()) {
             case PROXY -> {
-                if (rule.getUpstream() == null || rule.getSpaFallback() != null) {
-                    throw DomainException.invalid("PROXY 规则需要 upstream,不能设置 spaFallback:" + path);
+                if (rule.getUpstream() == null || rule.getSpaFallback() != null || rule.getStripPrefix() != null) {
+                    throw DomainException.invalid("PROXY 规则需要 upstream,不能设置 spaFallback 和 stripPrefix:" + path);
                 }
                 long upstreamId = upstreams.findIdByName(rule.getUpstream())
-                        .orElseThrow(() -> DomainException.invalid("后端不存在:" + rule.getUpstream()));
+                        .orElseThrow(() -> DomainException.invalid(ErrorCode.UPSTREAM_NOT_FOUND,
+                                "后端不存在:" + rule.getUpstream(), Map.of("upstream", rule.getUpstream())));
                 yield SiteRule.proxy(path, upstreamId, rule.getUpstream(), Boolean.TRUE.equals(rule.getWebsocket()))
                         .withRequireKey(Boolean.TRUE.equals(rule.getRequireKey()))
                         .withReadTimeout(rule.getReadTimeout());
@@ -151,9 +198,22 @@ public class SiteServiceApplication {
                         || rule.getReadTimeout() != null) {
                     throw DomainException.invalid("STATIC 规则不能设置 upstream、websocket、requireKey 和 readTimeout:" + path);
                 }
-                yield SiteRule.staticFiles(path, Boolean.TRUE.equals(rule.getSpaFallback()));
+                yield SiteRule.staticFiles(path, Boolean.TRUE.equals(rule.getSpaFallback()))
+                        .withStripPrefix(rule.getStripPrefix() == null
+                                ? stripsPrefix(path, existing) : rule.getStripPrefix());
             }
         };
+    }
+
+    /**
+     * 没有指定 stripPrefix 时,原有的规则保持不变,新的规则去掉前缀。
+     * 以前没有这个设置,旧的调用方修改站点时不会传,不能因此改变网站的文件路径。
+     */
+    private static boolean stripsPrefix(RulePath path, List<SiteRule> existing) {
+        return existing.stream()
+                .filter(rule -> rule.getType() == SiteRuleType.STATIC
+                        && rule.getPath().withSlash().equals(path.withSlash()))
+                .findFirst().map(SiteRule::isStripPrefix).orElse(true);
     }
 
     private RateLimit toRateLimit(RateLimitSetting limit) {

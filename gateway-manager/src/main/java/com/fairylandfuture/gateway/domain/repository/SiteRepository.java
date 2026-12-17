@@ -4,6 +4,7 @@ import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 public interface SiteRepository {
@@ -18,9 +19,19 @@ public interface SiteRepository {
     boolean isOwner(long siteId, long userId);
 
     /**
+     * 按调用方自己的标识查找该用户的站点。
+     */
+    Optional<Long> findIdByExternalRef(long ownerId, String externalRef);
+
+    /**
      * 返回已被其他站点占用的域名。exceptSiteId 为 null 时检查全部站点。
      */
     List<String> findOccupied(List<DomainName> domains, Long exceptSiteId);
+
+    /**
+     * 这些域名分别属于哪个站点。没有被使用的不包含在结果里。
+     */
+    Map<DomainName, Long> findSiteIds(List<DomainName> domains);
 
     /**
      * 使用该域名的站点名称。
@@ -35,4 +46,16 @@ public interface SiteRepository {
     void update(SiteDomain site);
 
     void remove(long id);
+
+    /**
+     * 在站点已有的域名后面添加。调用前要确认它们都没有被使用。
+     */
+    void addDomains(long siteId, List<DomainName> domains);
+
+    void removeDomain(long siteId, DomainName domain);
+
+    /**
+     * 把域名移到另一个站点,证书一起保留。
+     */
+    void moveDomains(List<DomainName> domains, long fromSiteId, long toSiteId);
 }

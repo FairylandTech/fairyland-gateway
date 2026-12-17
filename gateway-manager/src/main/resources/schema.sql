@@ -1,4 +1,4 @@
--- 表结构版本:3
+-- 表结构版本:4
 -- manager 每次启动都会完整执行一遍本文件,所以每条语句都必须可以重复执行(if not exists 等)。
 -- 修改表结构时不要改已有的建表语句,它们对已有的数据库不起作用。在文件末尾添加新的语句,并把第一行的版本加 1。
 -- 备份和恢复的脚本用第一行的版本判断备份能否恢复。
@@ -356,3 +356,52 @@ alter table site_rules
         constraint site_rules_read_timeout_check check (
             read_timeout is null or (type = 'PROXY' and read_timeout between 1 and 3600));
 comment on column site_rules.read_timeout is '等待后端返回数据的最长秒数,只用于 PROXY。为空时使用默认值:60 秒,支持 WebSocket 时 3600 秒';
+
+-- 静态规则去掉路径前缀、站点的外部标识、签发证书前检查域名解析,以及移除域名后保留证书。
+
+-- 默认值是 false:已有的规则按原来的方式查找文件,新建的规则由程序写入 true
+alter table site_rules
+    add column if not exists strip_prefix boolean not null default false
+        constraint site_rules_strip_prefix_check check (type = 'STATIC' or not strip_prefix);
+comment on column site_rules.strip_prefix is '查找文件前是否先去掉 path,只用于 STATIC,PROXY 时为 false。0.2.1 及以前的规则为 false';
+
+alter table sites
+    add column if not exists external_ref text;
+create unique index if not exists sites_owner_id_external_ref_idx on sites (owner_id, external_ref);
+comment on column sites.external_ref is '调用方自己的标识,同一所有者内不能重复,没有设置时为空';
+
+alter table certificates
+    add column if not exists waiting_dns boolean not null default false;
+comment on column certificates.waiting_dns is '域名是否还没有解析到本网关。为 true 时没有向证书机构申请,last_error 是解析情况';
+
+create table if not exists retained_certificates
+(
+    id                 bigint generated always as identity primary key,
+    domain             text        not null,
+    owner_id           bigint      not null references users (id) on delete cascade,
+    directory          text        not null,
+    chain              text        not null,
+    private_key        bytea       not null,
+    expires_at         timestamptz not null,
+    next_attempt_at    timestamptz not null,
+    renewal_checked_at timestamptz,
+    removed_at         timestamptz not null default now(),
+    enabled            boolean     not null default true,
+    created_at         timestamptz not null default now(),
+    updated_at         timestamptz not null default now(),
+    unique (owner_id, domain)
+);
+comment on table retained_certificates is '已移除的域名的证书,保留一段时间。同一用户重新绑定时直接使用,不用重新签发';
+comment on column retained_certificates.id is '主键 ID';
+comment on column retained_certificates.domain is '证书的域名';
+comment on column retained_certificates.owner_id is '移除时站点的所有者,只有他能再次使用。删除用户时一起删除';
+comment on column retained_certificates.directory is '签发证书的 ACME 地址';
+comment on column retained_certificates.chain is '证书链,PEM 格式';
+comment on column retained_certificates.private_key is '证书私钥,用 GATEWAY_MASTER_KEY 加密';
+comment on column retained_certificates.expires_at is '证书的过期时间';
+comment on column retained_certificates.next_attempt_at is '计划续期的时间,重新绑定后继续使用';
+comment on column retained_certificates.renewal_checked_at is '最近一次向证书机构查询建议续期时间的时间';
+comment on column retained_certificates.removed_at is '域名被移除的时间,从这时开始计算保留时间';
+comment on column retained_certificates.enabled is '是否启用:true 启用,false 停用。预留,程序暂未使用';
+comment on column retained_certificates.created_at is '创建时间';
+comment on column retained_certificates.updated_at is '更新时间';
