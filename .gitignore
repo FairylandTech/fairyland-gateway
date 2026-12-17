@@ -1,9 +1,12 @@
+.idea/
+*.iml
+
+.DS_Store
+
 .env
 data/
 target/
-.idea/
-*.iml
-.DS_Store
+backups/
+
 .cert-test/
 .migrate-test/
-backups/

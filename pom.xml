@@ -12,8 +12,8 @@
     </parent>
 
     <groupId>com.fairylandfuture</groupId>
-    <artifactId>gateway</artifactId>
-    <version>0.2.0</version>
+    <artifactId>fairyland-gateway</artifactId>
+    <version>${revision}</version>
     <packaging>pom</packaging>
     <name>Fairyland Gateway</name>
     <url>https://github.com/FairylandTech/fairyland-gateway</url>
@@ -30,6 +30,7 @@
     </modules>
 
     <properties>
+        <revision>0.2.1</revision>
         <java.version>25</java.version>
     </properties>
 
@@ -37,7 +38,7 @@
         <dependencies>
             <dependency>
                 <groupId>com.fairylandfuture</groupId>
-                <artifactId>gateway-common</artifactId>
+                <artifactId>fairyland-gateway-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>
