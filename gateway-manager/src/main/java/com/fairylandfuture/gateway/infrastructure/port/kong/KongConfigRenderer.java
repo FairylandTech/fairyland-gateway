@@ -26,6 +26,11 @@ import java.util.stream.Collectors;
 @Component
 class KongConfigRenderer {
 
+    /**
+     * 没有任何后端、站点和证书时生成的配置。
+     */
+    static final String EMPTY = "_format_version: '3.0'\n";
+
     private static final int CONNECT_TIMEOUT = 5_000;
     private static final int TIMEOUT = 60_000;
     private static final int WEBSOCKET_TIMEOUT = 3_600_000;

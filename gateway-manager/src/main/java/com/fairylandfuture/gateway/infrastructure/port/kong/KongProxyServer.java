@@ -12,6 +12,11 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 class KongProxyServer implements ProxyServer {
 
+    /**
+     * 配置里没有任何内容时,Kong 的 configuration_hash 固定为 32 个 0,不是 MD5。
+     */
+    private static final String EMPTY_HASH = "0".repeat(32);
+
     private final KongConfigRenderer renderer;
     private final KongClient kong;
     private final KongConfigFile file;
@@ -26,7 +31,7 @@ class KongProxyServer implements ProxyServer {
     @Override
     public void reconcile(ProxyConfiguration configuration) {
         String yaml = renderer.render(configuration);
-        if (!Hashes.md5Hex(yaml).equals(kong.currentHash())) {
+        if (!isLoaded(yaml)) {
             kong.load(yaml);
             log.info("Kong 的配置与数据库不一致,已重新下发");
         }
@@ -38,6 +43,11 @@ class KongProxyServer implements ProxyServer {
 
     @Override
     public boolean isInSync(ProxyConfiguration configuration) {
-        return Hashes.md5Hex(renderer.render(configuration)).equals(kong.currentHash());
+        return isLoaded(renderer.render(configuration));
+    }
+
+    private boolean isLoaded(String yaml) {
+        String expected = yaml.equals(KongConfigRenderer.EMPTY) ? EMPTY_HASH : Hashes.md5Hex(yaml);
+        return expected.equals(kong.currentHash());
     }
 }
