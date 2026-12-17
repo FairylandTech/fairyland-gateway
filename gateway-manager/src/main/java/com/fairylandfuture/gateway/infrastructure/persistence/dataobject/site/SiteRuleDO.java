@@ -31,4 +31,12 @@ public class SiteRuleDO extends BaseDO {
     private Boolean websocket;
     @TableField("spa_fallback")
     private Boolean spaFallback;
+    @TableField("require_key")
+    private Boolean requireKey;
+    @TableField("limit_second")
+    private Integer limitSecond;
+    @TableField("limit_minute")
+    private Integer limitMinute;
+    @TableField("limit_hour")
+    private Integer limitHour;
 }

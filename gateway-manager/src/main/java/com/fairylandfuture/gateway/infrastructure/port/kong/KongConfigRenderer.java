@@ -5,6 +5,9 @@ import com.fairylandfuture.gateway.domain.model.proxy.valueobject.ProxyConfigura
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.IpAccess;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteAccessKey;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import com.fairylandfuture.gateway.domain.model.upstream.UpstreamDomain;
 import org.springframework.stereotype.Component;
@@ -31,8 +34,30 @@ class KongConfigRenderer {
     private static final int ADMIN_TIMEOUT = 600_000;
     private static final String MANAGER_URL = "http://manager:8080";
 
+    /**
+     * 访客用这个请求头带上访问密钥。
+     */
+    private static final String KEY_HEADER = "X-API-Key";
+
     private static String upstreamName(long id) {
         return "up-" + id;
+    }
+
+    /**
+     * 站点的密钥都属于这个组,规则只接受自己站点的组。只验证密钥的话,其他站点的密钥也能通过。
+     */
+    private static String keyGroup(long siteId) {
+        return "site-" + siteId;
+    }
+
+    /**
+     * 不能用 Map.of 放多个键,它的顺序每次启动都可能不同。
+     */
+    private static Map<String, Object> plugin(String name, Map<String, Object> config) {
+        Map<String, Object> plugin = new LinkedHashMap<>();
+        plugin.put("name", name);
+        plugin.put("config", config);
+        return plugin;
     }
 
     String render(ProxyConfiguration configuration) {
@@ -67,6 +92,9 @@ class KongConfigRenderer {
         }
         if (!services.isEmpty()) {
             config.put("services", services);
+        }
+        if (!configuration.getAccessKeys().isEmpty()) {
+            config.put("consumers", configuration.getAccessKeys().stream().map(this::consumer).toList());
         }
         if (!certificates.isEmpty()) {
             config.put("certificates", certificates.stream().map(this::certificate).toList());
@@ -106,6 +134,74 @@ class KongConfigRenderer {
         map.put("routes", site.getDomains().stream().map(DomainName::getValue)
                 .map(domain -> route(name, domain, rule, site.isForceHttps() && secured.contains(domain)))
                 .toList());
+        List<Object> plugins = plugins(site, rule);
+        if (!plugins.isEmpty()) {
+            map.put("plugins", plugins);
+        }
+        return map;
+    }
+
+    private List<Object> plugins(SiteDomain site, SiteRule rule) {
+        List<Object> plugins = new ArrayList<>();
+        if (!site.getIpAccess().isUnrestricted()) {
+            plugins.add(ipRestriction(site.getIpAccess()));
+        }
+        if (rule.isRequireKey()) {
+            Map<String, Object> config = new LinkedHashMap<>();
+            config.put("key_names", List.of(KEY_HEADER));
+            config.put("key_in_query", false); // 网址会进入各种日志
+            config.put("hide_credentials", true);
+            plugins.add(plugin("key-auth", config));
+            config = new LinkedHashMap<>();
+            config.put("allow", List.of(keyGroup(site.getId())));
+            config.put("hide_groups_header", true);
+            plugins.add(plugin("acl", config));
+        }
+        if (rule.getRateLimit() != null) {
+            plugins.add(rateLimiting(rule.getRateLimit(), rule.isRequireKey()));
+        }
+        return plugins;
+    }
+
+    private Map<String, Object> ipRestriction(IpAccess access) {
+        // 每次复制一份:同一个 List 出现多次时,SnakeYAML 会输出成 &id001 这样的引用
+        Map<String, Object> config = new LinkedHashMap<>();
+        if (!access.getAllow().isEmpty()) {
+            config.put("allow", new ArrayList<>(access.getAllow()));
+        }
+        if (!access.getDeny().isEmpty()) {
+            config.put("deny", new ArrayList<>(access.getDeny()));
+        }
+        return plugin("ip-restriction", config);
+    }
+
+    /**
+     * 需要密钥的规则按密钥计数,其他规则按访客 IP 计数。
+     */
+    private Map<String, Object> rateLimiting(RateLimit limit, boolean byKey) {
+        Map<String, Object> config = new LinkedHashMap<>();
+        if (limit.getSecond() != null) {
+            config.put("second", limit.getSecond());
+        }
+        if (limit.getMinute() != null) {
+            config.put("minute", limit.getMinute());
+        }
+        if (limit.getHour() != null) {
+            config.put("hour", limit.getHour());
+        }
+        config.put("limit_by", byKey ? "consumer" : "ip");
+        config.put("policy", "local"); // 计数保存在 Kong 的内存里,不需要 Redis
+        return plugin("rate-limiting", config);
+    }
+
+    /**
+     * 每个访问密钥对应一个 Kong 的 consumer。
+     */
+    private Map<String, Object> consumer(SiteAccessKey key) {
+        Map<String, Object> map = new LinkedHashMap<>();
+        map.put("username", keyGroup(key.getSiteId()) + "-key-" + key.getId());
+        map.put("keyauth_credentials", List.of(Map.of("key", key.getSecret().getValue())));
+        map.put("acls", List.of(Map.of("group", keyGroup(key.getSiteId()))));
         return map;
     }
 
@@ -116,7 +212,8 @@ class KongConfigRenderer {
         map.put("paths", List.of(rule.getPath().getValue()));
         if (httpsOnly) {
             map.put("protocols", List.of("https"));
-            map.put("https_redirect_status_code", 308);
+            // 需要密钥时不跳转:误用 HTTP 的话,密钥已经明文发出,应该让调用方直接报错
+            map.put("https_redirect_status_code", rule.isRequireKey() ? 426 : 308);
         } else {
             map.put("protocols", List.of("http", "https"));
         }
@@ -144,32 +241,36 @@ class KongConfigRenderer {
     }
 
     /**
-     * 只转发 /api/,并且只接受 HTTPS。
-     * 这里没有像网站一样跳转:调用方如果误用 HTTP,密钥已经明文发出,应该让它直接报错(426)。
+     * 只转发 /api/、管理页面和 API 文档,并且只接受 HTTPS。
+     * /api/ 没有像网站一样跳转:调用方如果误用 HTTP,密钥已经明文发出,应该让它直接报错(426)。
      */
     private Map<String, Object> adminApi(String domain, List<String> allow) {
-        Map<String, Object> route = new LinkedHashMap<>();
-        route.put("name", "admin-api");
-        route.put("hosts", List.of(domain));
-        route.put("paths", List.of("/api/"));
-        route.put("protocols", List.of("https"));
-        route.put("https_redirect_status_code", 426);
-        route.put("strip_path", false);
-        route.put("preserve_host", true);
         Map<String, Object> service = new LinkedHashMap<>();
         service.put("name", "admin-api");
         service.put("url", MANAGER_URL);
         service.put("connect_timeout", CONNECT_TIMEOUT);
         service.put("read_timeout", ADMIN_TIMEOUT);
         service.put("write_timeout", ADMIN_TIMEOUT);
-        service.put("routes", List.of(route));
+        // ~ 开头的是正则,只匹配首页。打开页面的请求不带密钥,可以跳转
+        service.put("routes", List.of(
+                adminRoute("admin-api", domain, List.of("/api/"), 426),
+                adminRoute("admin-page", domain, List.of("~/$", "/ui/"), 308)));
         if (!allow.isEmpty()) {
-            Map<String, Object> plugin = new LinkedHashMap<>(); // 不能用 Map.of,它的顺序每次启动都可能不同
-            plugin.put("name", "ip-restriction");
-            plugin.put("config", Map.of("allow", allow));
-            service.put("plugins", List.of(plugin));
+            service.put("plugins", List.of(plugin("ip-restriction", Map.of("allow", allow))));
         }
         return service;
+    }
+
+    private Map<String, Object> adminRoute(String name, String domain, List<String> paths, int httpStatus) {
+        Map<String, Object> route = new LinkedHashMap<>();
+        route.put("name", name);
+        route.put("hosts", List.of(domain));
+        route.put("paths", paths);
+        route.put("protocols", List.of("https"));
+        route.put("https_redirect_status_code", httpStatus);
+        route.put("strip_path", false);
+        route.put("preserve_host", true);
+        return route;
     }
 
     private Map<String, Object> certificate(IssuedCertificate certificate) {

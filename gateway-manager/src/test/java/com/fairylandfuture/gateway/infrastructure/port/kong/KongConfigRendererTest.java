@@ -5,7 +5,11 @@ import com.fairylandfuture.gateway.domain.model.proxy.valueobject.ProxyConfigura
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.IpAccess;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.RulePath;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteAccessKey;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteKeySecret;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import com.fairylandfuture.gateway.domain.model.upstream.UpstreamDomain;
 import com.fairylandfuture.gateway.domain.model.upstream.valueobject.Target;
@@ -28,7 +32,7 @@ class KongConfigRendererTest {
 
     private String render(List<UpstreamDomain> upstreams, List<SiteDomain> sites, List<IssuedCertificate> certificates,
                           AdminHost admin) {
-        return renderer.render(new ProxyConfiguration(upstreams, sites, certificates, admin));
+        return renderer.render(new ProxyConfiguration(upstreams, sites, List.of(), certificates, admin));
     }
 
     @Test
@@ -154,6 +158,76 @@ class KongConfigRendererTest {
     }
 
     @Test
+    void rendersProtection() {
+        var site = SiteDomain.builder().id(12L).name("a").ownerId(1).domains(DomainName.parseAll(List.of("example.com")))
+                .forceHttps(true).ipAccess(IpAccess.parse(List.of("10.0.0.0/8"), List.of("10.0.0.9", "2001:db8::/32")))
+                .rules(List.of(
+                        SiteRule.staticFiles(RulePath.parse("/"), false).withRateLimit(RateLimit.parse(null, 60, null)),
+                        SiteRule.proxy(RulePath.parse("/api/"), 3, "a", false).withRequireKey(true)
+                                .withRateLimit(RateLimit.parse(5, null, 1000)))).build();
+        var key = new SiteAccessKey(7, 12, new SiteKeySecret("gsk_secret"));
+        String yaml = renderer.render(new ProxyConfiguration(List.of(), List.of(site), List.of(key),
+                List.of(new IssuedCertificate("example.com", "C", "K")), NO_ADMIN));
+
+        assertThat(yaml).contains("""
+                    https_redirect_status_code: 308
+                    strip_path: false
+                    preserve_host: true
+                  plugins:
+                  - name: ip-restriction
+                    config:
+                      allow:
+                      - 10.0.0.0/8
+                      deny:
+                      - 10.0.0.9
+                      - 2001:db8::/32
+                  - name: rate-limiting
+                    config:
+                      minute: 60
+                      limit_by: ip
+                      policy: local
+                """, """
+                    https_redirect_status_code: 426
+                    strip_path: false
+                    preserve_host: true
+                  plugins:
+                  - name: ip-restriction
+                    config:
+                      allow:
+                      - 10.0.0.0/8
+                      deny:
+                      - 10.0.0.9
+                      - 2001:db8::/32
+                  - name: key-auth
+                    config:
+                      key_names:
+                      - X-API-Key
+                      key_in_query: false
+                      hide_credentials: true
+                  - name: acl
+                    config:
+                      allow:
+                      - site-12
+                      hide_groups_header: true
+                  - name: rate-limiting
+                    config:
+                      second: 5
+                      hour: 1000
+                      limit_by: consumer
+                      policy: local
+                consumers:
+                - username: site-12-key-7
+                  keyauth_credentials:
+                  - key: gsk_secret
+                  acls:
+                  - group: site-12
+                certificates:
+                """);
+        // 证书验证不受黑白名单影响
+        assertThat(yaml.substring(yaml.indexOf("acme-challenge"), yaml.indexOf("site-12-1"))).doesNotContain("plugins");
+    }
+
+    @Test
     void opensAdminApiOnlyWithCertificate() {
         var admin = new AdminHost("admin.example.com", List.of("203.0.113.0/24", "2001:db8::/32"));
         assertThat(render(List.of(), List.of(), List.of(), admin))
@@ -175,6 +249,17 @@ class KongConfigRendererTest {
                     protocols:
                     - https
                     https_redirect_status_code: 426
+                    strip_path: false
+                    preserve_host: true
+                  - name: admin-page
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - ~/$
+                    - /ui/
+                    protocols:
+                    - https
+                    https_redirect_status_code: 308
                     strip_path: false
                     preserve_host: true
                   plugins:

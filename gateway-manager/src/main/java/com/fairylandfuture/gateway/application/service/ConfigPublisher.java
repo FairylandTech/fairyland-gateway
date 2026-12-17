@@ -8,6 +8,7 @@ import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.port.ChangeLock;
 import com.fairylandfuture.gateway.domain.port.ProxyServer;
 import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
+import com.fairylandfuture.gateway.domain.repository.SiteKeyRepository;
 import com.fairylandfuture.gateway.domain.repository.SiteRepository;
 import com.fairylandfuture.gateway.domain.repository.UpstreamRepository;
 import lombok.RequiredArgsConstructor;
@@ -29,6 +30,7 @@ public class ConfigPublisher {
     private final ChangeLock lock;
     private final UpstreamRepository upstreams;
     private final SiteRepository sites;
+    private final SiteKeyRepository accessKeys;
     private final CertificateRepository certificates;
     private final AdminHost adminDomain;
     private final ProxyServer proxy;
@@ -74,6 +76,7 @@ public class ConfigPublisher {
     }
 
     private ProxyConfiguration snapshot() {
-        return new ProxyConfiguration(upstreams.findAll(), sites.findAll(), certificates.findAll(), adminDomain);
+        return new ProxyConfiguration(upstreams.findAll(), sites.findAll(), accessKeys.findAllWithSecret(),
+                certificates.findAll(), adminDomain);
     }
 }

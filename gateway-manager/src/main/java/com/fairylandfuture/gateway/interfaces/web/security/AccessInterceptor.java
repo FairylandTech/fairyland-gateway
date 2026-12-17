@@ -28,7 +28,7 @@ class AccessInterceptor implements HandlerInterceptor, WebMvcConfigurer {
 
     private final SiteServiceApplication sites;
 
-    private static boolean allowed(String method, String pattern) {
+    static boolean allowed(String method, String pattern) {
         return switch (pattern) {
             case API + "me", API + "sites", API + "api-keys", API + "api-keys/{keyId}" -> true;
             case API + "upstreams", API + "upstreams/{id}" -> method.equals("GET") || method.equals("HEAD");

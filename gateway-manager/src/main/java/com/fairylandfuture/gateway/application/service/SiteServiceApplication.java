@@ -4,11 +4,14 @@ import com.fairylandfuture.gateway.application.contract.command.SiteCommand;
 import com.fairylandfuture.gateway.application.contract.command.SiteCommand.RuleCommand;
 import com.fairylandfuture.gateway.application.contract.result.SiteResult;
 import com.fairylandfuture.gateway.application.contract.shared.CurrentUser;
+import com.fairylandfuture.gateway.application.contract.shared.RateLimitSetting;
 import com.fairylandfuture.gateway.application.port.AuditNotes;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.IpAccess;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.RulePath;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
 import com.fairylandfuture.gateway.domain.port.ReleaseStorage;
@@ -63,11 +66,12 @@ public class SiteServiceApplication {
     public SiteResult create(CurrentUser caller, SiteCommand command) {
         List<DomainName> domains = DomainName.parseAll(command.getDomains());
         List<RulePath> paths = parsePaths(command);
+        IpAccess ipAccess = IpAccess.parse(command.getIpAllow(), command.getIpDeny());
         SiteDomain created = publisher.change(() -> {
             checkAvailable(domains, null);
             long ownerId = resolveOwner(caller, command.getOwner(), caller.getUserId());
             long id = sites.add(SiteDomain.create(
-                    command.getName(), ownerId, domains, command.isForceHttps(), toRules(command, paths)));
+                    command.getName(), ownerId, domains, command.isForceHttps(), ipAccess, toRules(command, paths)));
             return noted(find(id));
         });
         log.info("站点 {} 已创建,域名 {},所有者 {}", created.getId(), created.getDomains(), created.getOwnerName());
@@ -77,11 +81,13 @@ public class SiteServiceApplication {
     public SiteResult update(CurrentUser caller, long id, SiteCommand command) {
         List<DomainName> domains = DomainName.parseAll(command.getDomains());
         List<RulePath> paths = parsePaths(command);
+        IpAccess ipAccess = IpAccess.parse(command.getIpAllow(), command.getIpDeny());
         SiteDomain updated = publisher.change(() -> {
             SiteDomain site = find(id);
             long ownerId = resolveOwner(caller, command.getOwner(), site.getOwnerId());
             checkAvailable(domains, id);
-            site.modify(command.getName(), ownerId, domains, command.isForceHttps(), toRules(command, paths));
+            site.modify(command.getName(), ownerId, domains, command.isForceHttps(), ipAccess,
+                    toRules(command, paths));
             sites.update(site);
             return noted(find(id));
         });
@@ -122,7 +128,8 @@ public class SiteServiceApplication {
     private List<SiteRule> toRules(SiteCommand command, List<RulePath> paths) {
         List<SiteRule> rules = new ArrayList<>();
         for (int i = 0; i < paths.size(); i++) {
-            rules.add(toRule(command.getRules().get(i), paths.get(i)));
+            RuleCommand rule = command.getRules().get(i);
+            rules.add(toRule(rule, paths.get(i)).withRateLimit(toRateLimit(rule.getRateLimit())));
         }
         return rules;
     }
@@ -135,15 +142,20 @@ public class SiteServiceApplication {
                 }
                 long upstreamId = upstreams.findIdByName(rule.getUpstream())
                         .orElseThrow(() -> DomainException.invalid("后端不存在:" + rule.getUpstream()));
-                yield SiteRule.proxy(path, upstreamId, rule.getUpstream(), Boolean.TRUE.equals(rule.getWebsocket()));
+                yield SiteRule.proxy(path, upstreamId, rule.getUpstream(), Boolean.TRUE.equals(rule.getWebsocket()))
+                        .withRequireKey(Boolean.TRUE.equals(rule.getRequireKey()));
             }
             case STATIC -> {
-                if (rule.getUpstream() != null || rule.getWebsocket() != null) {
-                    throw DomainException.invalid("STATIC 规则不能设置 upstream 和 websocket:" + path);
+                if (rule.getUpstream() != null || rule.getWebsocket() != null || rule.getRequireKey() != null) {
+                    throw DomainException.invalid("STATIC 规则不能设置 upstream、websocket 和 requireKey:" + path);
                 }
                 yield SiteRule.staticFiles(path, Boolean.TRUE.equals(rule.getSpaFallback()));
             }
         };
+    }
+
+    private RateLimit toRateLimit(RateLimitSetting limit) {
+        return limit == null ? null : RateLimit.parse(limit.getSecond(), limit.getMinute(), limit.getHour());
     }
 
     private SiteDomain noted(SiteDomain site) {
