@@ -14,8 +14,8 @@ if [[ $# -gt 0 ]]; then
 fi
 require openssl tar curl
 [[ -f .env ]] || die "没有 .env,请先运行 ./deploy/install.sh"
-schema=$(sql gateway "select max(version::int) from flyway_schema_history where success") ||
-  die "无法读取数据库,请确认网关正在运行"
+schema=$(schema_version)
+sql gateway "select 1" >/dev/null || die "无法读取数据库,请确认网关正在运行"
 
 umask 077
 name=gateway-$(date +%Y%m%d-%H%M%S)

@@ -4,8 +4,8 @@
 .DS_Store
 
 .env
-data/
 target/
+data/
 backups/
 
 .cert-test/

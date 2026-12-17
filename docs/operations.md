@@ -70,7 +70,9 @@ git pull
 ./deploy/install.sh
 ```
 
-只更新 manager 时网站访问不中断;Kong 的镜像或设置有变化时会短暂中断。数据表会自动升级,不能直接退回旧版本;需要退回时,用更新前的备份恢复。
+只更新 manager 时网站访问不中断;Kong 的镜像或设置有变化时会短暂中断。manager 启动时会自动添加缺少的表和字段,不能直接退回旧版本;需要退回时,用更新前的备份恢复。
+
+以前的版本用 Flyway 管理表结构。更新后它的记录表 `flyway_schema_history` 会留在数据库里,不再使用,可以不处理。
 
 ### 从 0.1.1 升级
 
@@ -90,8 +92,7 @@ git pull
 ./backup.sh
 docker compose stop manager
 git pull
-cat deploy/upgrade-0.1.0.sql <(grep '^comment on ' gateway-manager/src/main/resources/db/migration/V1__init.sql) |
-  docker compose exec -T postgres psql -U gateway -d gateway -v ON_ERROR_STOP=1 -q -1
+docker compose exec -T postgres psql -U gateway -d gateway -v ON_ERROR_STOP=1 -q -1 < deploy/upgrade-0.1.0.sql
 ./deploy/install.sh
 ```
 

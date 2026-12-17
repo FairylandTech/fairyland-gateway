@@ -1,5 +1,5 @@
--- 把 0.1.0 的数据库升级为 V1__init.sql 的结构,只执行一次。用法见 docs/operations.md 的“从 0.1.0 升级”。
--- 表和字段的注释不在这里,升级时直接取自 V1__init.sql。
+-- 升级 0.1.0 的数据库,只执行一次。用法见 docs/operations.md 的“从 0.1.0 升级”。
+-- 之后新增的表、字段和全部注释不在这里,由 manager 启动时执行的 schema.sql 添加。
 
 -- 原来用域名等内容作主键的表,改为 id 作主键,原来的主键改为唯一约束
 alter table certificates drop constraint certificates_site_domain_fkey;
@@ -42,7 +42,3 @@ $$
             end loop;
     end
 $$;
-
--- 5 个建表脚本合并成了 1 个,迁移记录只保留 V1
-delete from flyway_schema_history where version <> '1';
-update flyway_schema_history set checksum = null where version = '1';

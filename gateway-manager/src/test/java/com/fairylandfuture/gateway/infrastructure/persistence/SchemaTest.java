@@ -7,8 +7,11 @@ import com.fairylandfuture.gateway.IntegrationTest;
 import com.fairylandfuture.gateway.domain.repository.ReleaseRepository;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.HttpMethod;
+import org.springframework.jdbc.datasource.init.ResourceDatabasePopulator;
 
+import javax.sql.DataSource;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.stream.Stream;
@@ -18,11 +21,27 @@ import static org.assertj.core.api.Assertions.assertThat;
 class SchemaTest extends IntegrationTest {
 
     private static final String TABLES = """
-            from pg_class t where t.relnamespace = 'public'::regnamespace and t.relkind = 'r'
-            and t.relname <> 'flyway_schema_history'""";
+            from pg_class t where t.relnamespace = 'public'::regnamespace and t.relkind = 'r'""";
 
     @Autowired
     private ReleaseRepository releases;
+    @Autowired
+    private DataSource dataSource;
+
+    /**
+     * manager 每次启动都会执行 schema.sql,已有的数据不能受影响。
+     */
+    @Test
+    void schemaCanBeExecutedAgain() {
+        createUpstream("a", "a:80");
+        createSite("a.example.com", "/", "a");
+
+        new ResourceDatabasePopulator(new ClassPathResource("schema.sql")).execute(dataSource);
+
+        assertThat(jdbc.sql("select name from users").query(String.class).list()).containsExactly("admin");
+        assertThat(jdbc.sql("select domain from site_domains").query(String.class).list())
+                .containsExactly("a.example.com");
+    }
 
     @Test
     void dataObjectsMatchTables() {

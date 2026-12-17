@@ -181,13 +181,29 @@ manager 启动时和每分钟都会比对 Kong 的配置与数据库,不一致�
 
 ## 开发
 
-manager 使用 Java 25、Spring Boot 4.2、MyBatis-Plus、Flyway、acme4j 和 springdoc。
+manager 使用 Java 25、Spring Boot 4.2、MyBatis-Plus、acme4j 和 springdoc。
 
 开发需要 Java 25 和 Maven,不需要 Docker:测试使用内嵌的 Postgres,以及模拟的 Kong 和证书机构。
 
 ```bash
 mvn test
 ```
+
+在本机运行 `GatewayApplication` 时,设置都写在项目根目录的 `.env` 里,不使用 Spring 的 profile。工作目录必须是项目根目录:
+
+```text
+# 两个密钥用 openssl rand -hex 32 生成
+GATEWAY_ADMIN_KEY=
+GATEWAY_MASTER_KEY=
+DB_URL=jdbc:postgresql://localhost:5432/gateway
+DB_USER=gateway
+DB_PASSWORD=
+KONG_ADMIN_URL=http://localhost:8001
+KONG_CONFIG_FILE=data/kong/kong.yml
+SITES_DIR=data/sites
+```
+
+先运行 `mkdir -p data/kong`。值后面不能写注释。`SQL_INIT_MODE=never` 可以关闭启动时的自动建表。
 
 用本地代码构建镜像并替换正在运行的 manager(先用 `./deploy/install.sh` 安装过;再次运行它会换回发布的镜像):
 
@@ -277,7 +293,7 @@ config        配置项和 Spring 配置,并创建领域层需要配置的对象
 | `infrastructure/persistence/`                            | 数据对象、Mapper 和仓储实现                         |
 | `interfaces/web/security/AccessInterceptor.java`         | 普通用户的权限。新增接口默认只有管理员能访问        |
 | `gateway-manager/src/main/resources/static/`             | 管理页面                                            |
-| `gateway-manager/src/main/resources/db/migration/`       | 数据表。已发布的文件不要修改,改表结构时新增 `V3__…` |
+| `gateway-manager/src/main/resources/schema.sql`          | 数据表,启动时自动执行。改表结构时在末尾添加可重复执行的语句,并把第一行的版本加 1 |
 
 ### 发布镜像
 
