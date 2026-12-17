@@ -49,6 +49,9 @@ in_sites() { # in_sites <shell 命令>,标准输入会传给命令
 # 不能用 grep -q:它找到后立即退出,会让 docker 写入失败,在 pipefail 下被当作“没有运行”
 manager_running() { docker compose ps --status running --services | grep -x manager >/dev/null; }
 
+# 是否启用了单独部署的管理前端(.env 的 COMPOSE_PROFILES)。不用 grep -q,原因同上
+web_enabled() { docker compose config --services | grep -x admin-web >/dev/null; }
+
 wait_manager() { # wait_manager <秒数>
   local url start=$SECONDS
   url="http://127.0.0.1:$(port=$(env_value MANAGER_PORT); echo "${port:-8088}")/healthz"

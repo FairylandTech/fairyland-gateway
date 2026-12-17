@@ -15,6 +15,7 @@ import com.fairylandfuture.gateway.domain.model.upstream.UpstreamDomain;
 import com.fairylandfuture.gateway.domain.model.upstream.valueobject.Target;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.yaml.snakeyaml.Yaml;
 
@@ -400,5 +401,178 @@ class KongConfigRendererTest {
                       - 203.0.113.0/24
                       - 2001:db8::/32
                 """);
+    }
+
+    private static AdminHost admin(String webUrl, String... allow) {
+        return new AdminHost("admin.example.com", List.of(allow), webUrl);
+    }
+
+    private String renderAdmin(AdminHost admin) {
+        return render(List.of(), List.of(), List.of(new IssuedCertificate("admin.example.com", "C", "K")), admin);
+    }
+
+    /**
+     * 文本有任何变化,升级后都会重新下发。
+     */
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = {"", " "})
+    void managerServesPagesByDefault(String webUrl) {
+        assertThat(renderAdmin(admin(webUrl, "203.0.113.0/24", "2001:db8::/32"))).isEqualTo("""
+                _format_version: '3.0'
+                services:
+                - name: acme-challenge
+                  url: http://manager:8080
+                  routes:
+                  - name: acme-challenge
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - /.well-known/acme-challenge/
+                    protocols:
+                    - http
+                    - https
+                    strip_path: false
+                - name: admin-api
+                  url: http://manager:8080
+                  connect_timeout: 5000
+                  read_timeout: 600000
+                  write_timeout: 600000
+                  routes:
+                  - name: admin-api
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - /api/
+                    protocols:
+                    - https
+                    https_redirect_status_code: 426
+                    strip_path: false
+                    preserve_host: true
+                  - name: admin-page
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - ~/$
+                    - /ui/
+                    protocols:
+                    - https
+                    https_redirect_status_code: 308
+                    strip_path: false
+                    preserve_host: true
+                  plugins:
+                  - name: ip-restriction
+                    config:
+                      allow:
+                      - 203.0.113.0/24
+                      - 2001:db8::/32
+                certificates:
+                - id: c1efb10c-4e4d-3cfe-8470-52db5c1be45c
+                  cert: C
+                  key: K
+                  snis:
+                  - name: admin.example.com
+                """);
+    }
+
+    /**
+     * 两个服务都有白名单,并且没有 &id001 这样的引用。
+     */
+    @Test
+    void separateFrontendServesPages() {
+        AdminHost admin = admin("http://admin-web:8080", "203.0.113.0/24", "2001:db8::/32");
+        String yaml = renderAdmin(admin);
+        assertThat(yaml).isEqualTo("""
+                _format_version: '3.0'
+                services:
+                - name: acme-challenge
+                  url: http://manager:8080
+                  routes:
+                  - name: acme-challenge
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - /.well-known/acme-challenge/
+                    protocols:
+                    - http
+                    - https
+                    strip_path: false
+                - name: admin-api
+                  url: http://manager:8080
+                  connect_timeout: 5000
+                  read_timeout: 600000
+                  write_timeout: 600000
+                  routes:
+                  - name: admin-api
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - /api/
+                    protocols:
+                    - https
+                    https_redirect_status_code: 426
+                    strip_path: false
+                    preserve_host: true
+                  - name: admin-docs
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - /ui/docs
+                    - /ui/api-docs
+                    - /ui/swagger-ui/
+                    protocols:
+                    - https
+                    https_redirect_status_code: 308
+                    strip_path: false
+                    preserve_host: true
+                  plugins:
+                  - name: ip-restriction
+                    config:
+                      allow:
+                      - 203.0.113.0/24
+                      - 2001:db8::/32
+                - name: admin-web
+                  url: http://admin-web:8080
+                  connect_timeout: 5000
+                  read_timeout: 60000
+                  write_timeout: 60000
+                  routes:
+                  - name: admin-page
+                    hosts:
+                    - admin.example.com
+                    paths:
+                    - ~/$
+                    - /ui/
+                    protocols:
+                    - https
+                    https_redirect_status_code: 308
+                    strip_path: false
+                    preserve_host: true
+                  plugins:
+                  - name: ip-restriction
+                    config:
+                      allow:
+                      - 203.0.113.0/24
+                      - 2001:db8::/32
+                  retries: 1
+                certificates:
+                - id: c1efb10c-4e4d-3cfe-8470-52db5c1be45c
+                  cert: C
+                  key: K
+                  snis:
+                  - name: admin.example.com
+                """);
+        assertThat(yaml).doesNotContain("&id", "*id");
+        assertThat(renderAdmin(admin)).isEqualTo(yaml);
+        assertThat(renderAdmin(admin("http://admin-web:8080"))).contains("name: admin-web").doesNotContain("plugins");
+    }
+
+    @Test
+    void separateFrontendNeedsCertificate() {
+        AdminHost admin = admin("http://admin-web:8080");
+        assertThat(render(List.of(), List.of(), List.of(), admin))
+                .contains("- admin.example.com").doesNotContain("admin-api", "admin-web", "admin-page", "admin-docs");
+        assertThat(render(List.of(), List.of(), List.of(), new AdminHost(null, null, "http://admin-web:8080")))
+                .as("没有管理域名时不起作用").isEqualTo(KongConfigRenderer.EMPTY);
     }
 }

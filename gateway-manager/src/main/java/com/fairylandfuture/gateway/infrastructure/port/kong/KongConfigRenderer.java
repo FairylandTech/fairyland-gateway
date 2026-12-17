@@ -89,7 +89,7 @@ class KongConfigRenderer {
         }
         // 没有证书时不开放,否则密钥会以明文传输
         if (admin != null && secured.contains(admin)) {
-            services.add(adminApi(admin, adminDomain.getAllow()));
+            addAdminServices(services, admin, adminDomain);
         }
         for (SiteDomain site : sites) {
             if (site.getDomains().isEmpty()) {
@@ -321,20 +321,37 @@ class KongConfigRenderer {
     /**
      * 只转发 /api/、管理页面和 API 文档,并且只接受 HTTPS。
      * /api/ 没有像网站一样跳转:调用方如果误用 HTTP,密钥已经明文发出,应该让它直接报错(426)。
+     * 设置了单独的前端时,只有页面转给它。/api/ 仍然直接转给 manager,操作日志才能记录访客的 IP。
      */
-    private Map<String, Object> adminApi(String domain, List<String> allow) {
-        Map<String, Object> service = new LinkedHashMap<>();
-        service.put("name", "admin-api");
-        service.put("url", MANAGER_URL);
-        service.put("connect_timeout", CONNECT_TIMEOUT);
-        service.put("read_timeout", ADMIN_TIMEOUT);
-        service.put("write_timeout", ADMIN_TIMEOUT);
+    private void addAdminServices(List<Object> services, String domain, AdminHost admin) {
+        Map<String, Object> api = adminRoute("admin-api", domain, List.of("/api/"), 426);
         // ~ 开头的是正则,只匹配首页。打开页面的请求不带密钥,可以跳转
-        service.put("routes", List.of(
-                adminRoute("admin-api", domain, List.of("/api/"), 426),
-                adminRoute("admin-page", domain, List.of("~/$", "/ui/"), 308)));
+        Map<String, Object> page = adminRoute("admin-page", domain, List.of("~/$", "/ui/"), 308);
+        if (admin.getWebUrl().isEmpty()) {
+            services.add(adminService("admin-api", MANAGER_URL, ADMIN_TIMEOUT, List.of(api, page), admin.getAllow()));
+            return;
+        }
+        // API 文档由 manager 生成。这些路径比 /ui/ 长,Kong 优先匹配
+        Map<String, Object> docs = adminRoute("admin-docs", domain,
+                List.of("/ui/docs", "/ui/api-docs", "/ui/swagger-ui/"), 308);
+        services.add(adminService("admin-api", MANAGER_URL, ADMIN_TIMEOUT, List.of(api, docs), admin.getAllow()));
+        Map<String, Object> web = adminService("admin-web", admin.getWebUrl().get(), TIMEOUT, List.of(page), admin.getAllow());
+        web.put("retries", 1); // 只有一个地址。默认重试 5 次,前端停止时要等很久才返回错误
+        services.add(web);
+    }
+
+    private Map<String, Object> adminService(String name, String url, int timeout, List<Object> routes,
+                                             List<String> allow) {
+        Map<String, Object> service = new LinkedHashMap<>();
+        service.put("name", name);
+        service.put("url", url);
+        service.put("connect_timeout", CONNECT_TIMEOUT);
+        service.put("read_timeout", timeout);
+        service.put("write_timeout", timeout);
+        service.put("routes", routes);
         if (!allow.isEmpty()) {
-            service.put("plugins", List.of(plugin("ip-restriction", Map.of("allow", allow))));
+            // 每次复制一份,原因见 ipRestriction
+            service.put("plugins", List.of(plugin("ip-restriction", Map.of("allow", new ArrayList<>(allow)))));
         }
         return service;
     }

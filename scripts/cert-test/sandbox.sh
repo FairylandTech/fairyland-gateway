@@ -9,7 +9,8 @@ ADMIN=admin.cert-test.example
 sandbox_create() { # sandbox_create <目录>,复制运行所需的文件
   mkdir -p "$1/gateway-common" "$1/gateway-manager"
   cp docker-compose.yml pom.xml .dockerignore .env.example \
-    scripts/cert-test/docker-compose.pebble.yml scripts/cert-test/pebble.json "$1/"
+    scripts/cert-test/docker-compose.pebble.yml scripts/cert-test/pebble.json \
+    scripts/cert-test/admin-web.conf "$1/"
   cp -R deploy "$1/"
   cp -R gateway-common/pom.xml gateway-common/src "$1/gateway-common/"
   cp -R gateway-manager/pom.xml gateway-manager/lombok.config gateway-manager/Dockerfile gateway-manager/src \
@@ -27,9 +28,11 @@ DB_NET=$PROJECT-database-net
 HTTP_PORT=18080
 HTTPS_PORT=18443
 MANAGER_PORT=18088
+WEB_PORT=18089
 CONTROL_SUBNET=172.30.1.0/24
 CONTROL_IP_RANGE=172.30.1.128/25
 KONG_ADMIN_IP=172.30.1.10
+WEB_IP=172.30.1.11
 ACME_TERMS_AGREED=true
 GATEWAY_ADMIN_DOMAIN=$ADMIN
 GATEWAY_ADMIN_ALLOW=0.0.0.0/0,::/0
