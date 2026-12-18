@@ -76,8 +76,8 @@ Kong 运行和重启都不依赖 manager 和 Postgres。
 需要一台 Linux 服务器,装有 Docker(带 Compose 插件)、`openssl` 和 `curl`,并且 80、443 端口空闲。
 
 ```bash
-git clone https://github.com/FairylandTech/fairyland-gateway.git
-cd fairyland-gateway
+git clone https://github.com/FairylandTech/fairylandfuture-gateway.git
+cd fairylandfuture-gateway
 ./deploy/install.sh
 ```
 
