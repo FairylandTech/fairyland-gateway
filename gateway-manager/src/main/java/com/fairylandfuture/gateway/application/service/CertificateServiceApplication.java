@@ -1,8 +1,12 @@
 package com.fairylandfuture.gateway.application.service;
 
+import com.fairylandfuture.gateway.application.contract.command.CertificateQuery;
 import com.fairylandfuture.gateway.application.contract.result.CertificateResult;
+import com.fairylandfuture.gateway.application.contract.result.SiteCertificateResult;
+import com.fairylandfuture.gateway.application.contract.shared.CurrentUser;
 import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateFilter;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
@@ -18,6 +22,7 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -30,6 +35,12 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class CertificateServiceApplication {
 
+    private static final int MAX_PAGE_SIZE = 500;
+    /**
+     * 域名最长 253 个字符。
+     */
+    private static final int MAX_KEYWORD_LENGTH = 253;
+
     private final CertificateRepository certificates;
     private final ChallengeRepository challenges;
     private final AdminHost adminDomain;
@@ -38,6 +49,26 @@ public class CertificateServiceApplication {
 
     public List<CertificateResult> list(long siteId) {
         return findStatuses(siteId).stream().map(CertificateResult::of).toList();
+    }
+
+    /**
+     * 跨站点的证书,新绑定的域名在前。管理员看到全部站点的,普通用户只看到自己站点的。
+     * 只查询,不经过 ConfigPublisher。
+     */
+    public List<SiteCertificateResult> search(CurrentUser caller, CertificateQuery query) {
+        String keyword = query.getKeyword() == null ? "" : query.getKeyword().strip().toLowerCase(Locale.ROOT);
+        if (keyword.length() > MAX_KEYWORD_LENGTH) {
+            throw DomainException.invalid("搜索的内容最长 " + MAX_KEYWORD_LENGTH + " 个字符");
+        }
+        CertificateFilter filter = CertificateFilter.builder()
+                .ownerId(caller.isAdmin() ? null : caller.getUserId())
+                .state(query.getState())
+                .attention(query.isAttention())
+                .keyword(keyword.isEmpty() ? null : keyword)
+                .before(query.getBefore())
+                .limit(Math.clamp(query.getLimit(), 1, MAX_PAGE_SIZE))
+                .build();
+        return certificates.findStatuses(filter).stream().map(SiteCertificateResult::of).toList();
     }
 
     /**

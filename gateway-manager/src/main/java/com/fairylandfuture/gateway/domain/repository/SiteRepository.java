@@ -16,6 +16,11 @@ public interface SiteRepository {
 
     Optional<SiteDomain> findById(long id);
 
+    /**
+     * 站点的数量。ownerId 为 null 时统计全部站点,否则只统计该用户的站点。
+     */
+    long count(Long ownerId);
+
     boolean isOwner(long siteId, long userId);
 
     /**

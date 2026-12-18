@@ -14,6 +14,8 @@ public interface UpstreamRepository {
 
     Optional<UpstreamDomain> findById(long id);
 
+    long count();
+
     Optional<Long> findIdByName(String name);
 
     /**

@@ -1,12 +1,16 @@
 package com.fairylandfuture.gateway.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateFilter;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateSummary;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.IssuedCertificate;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.RenewalCandidate;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.SiteCertificateStatus;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.certificate.CertificateDO;
+import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.certificate.CertificateSummaryDO;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.certificate.RetainedCertificateDO;
 import com.fairylandfuture.gateway.infrastructure.persistence.mapper.CertificateMapper;
 import com.fairylandfuture.gateway.infrastructure.persistence.mapper.RetainedCertificateMapper;
@@ -49,6 +53,33 @@ class CertificateRepositoryImpl implements CertificateRepository {
     @Override
     public List<CertificateStatus> findStatuses(long siteId) {
         return certificates.selectStatuses(siteId).stream().map(CertificateRepositoryImpl::toStatus).toList();
+    }
+
+    @Override
+    public List<SiteCertificateStatus> findStatuses(CertificateFilter filter) {
+        String state = filter.getState() == null ? null : filter.getState().name();
+        String pattern = filter.getKeyword() == null ? null : "%" + escapeLike(filter.getKeyword()) + "%";
+        return certificates.selectSiteStatuses(filter.getOwnerId(), state, filter.isAttention(), pattern,
+                        filter.getBefore(), filter.getLimit()).stream()
+                .map(row -> new SiteCertificateStatus(row.getId(), row.getSiteId(), row.getSiteName(),
+                        row.getOwnerName(), new CertificateStatus(row.getDomain(), row.getExpiresAt(),
+                        row.getNextAttemptAt(), row.getLastError(), row.getLastAttemptAt(),
+                        Boolean.TRUE.equals(row.getWaitingDns()))))
+                .toList();
+    }
+
+    /**
+     * 让 % 和 _ 按字面匹配。Postgres 的 like 默认用反斜杠转义。
+     */
+    private static String escapeLike(String keyword) {
+        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
+    }
+
+    @Override
+    public CertificateSummary summarize(Long ownerId) {
+        CertificateSummaryDO row = certificates.selectSummary(ownerId);
+        return new CertificateSummary(row.getActive(), row.getPending(), row.getFailed(), row.getExpired(),
+                row.getRenewalFailing(), row.getWaitingDns());
     }
 
     @Override

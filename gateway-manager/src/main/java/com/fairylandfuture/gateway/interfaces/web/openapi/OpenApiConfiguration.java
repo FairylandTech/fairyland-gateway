@@ -27,7 +27,7 @@ class OpenApiConfiguration {
     /**
      * 文档里的显示顺序。
      */
-    private static final List<String> TAGS = List.of("站点", "站点域名", "访问密钥", "发布版本", "证书", "后端", "API Key", "用户", "系统");
+    private static final List<String> TAGS = List.of("总览", "站点", "站点域名", "访问密钥", "发布版本", "证书", "后端", "API Key", "用户", "系统");
     private static final Map<String, String> RESPONSE_FIELDS = Map.of(
             "code", "与 HTTP 状态码相同",
             "message", "成功时为“成功”,出错时为原因",

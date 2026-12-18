@@ -15,6 +15,7 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
 
@@ -65,6 +66,30 @@ class AccessTest extends IntegrationTest {
     }
 
     /**
+     * 总览和跨站点的证书列表不带站点编号,由应用层按所有者过滤。
+     */
+    @Test
+    void usersOnlySeeTheirOwnCertificatesAndCounts() {
+        callAs(alice, HttpMethod.POST, "/api/v1/sites", site("alice.example.com", "/", "web"));
+        callAs(bob, HttpMethod.POST, "/api/v1/sites", site("bob.example.com", "/", "web"));
+        createSite("admin.example.com", "/", "web");
+
+        assertThat(get(alice, "/overview")).hasStatusOk().bodyJson().isLenientlyEqualTo(
+                "{\"data\":{\"sites\":1,\"domains\":1,\"upstreams\":1,\"certificates\":{\"pending\":1}}}");
+        assertThat(get(KEY, "/overview")).hasStatusOk().bodyJson().isLenientlyEqualTo(
+                "{\"data\":{\"sites\":3,\"domains\":3,\"upstreams\":1,\"certificates\":{\"pending\":3}}}");
+
+        for (String query : List.of("", "?q=example", "?q=bob", "?state=PENDING", "?attention=false&limit=500")) {
+            assertThat(get(alice, "/certificates" + query)).as(query).hasStatusOk().bodyText()
+                    .doesNotContain("bob", "admin.example.com");
+        }
+        assertThat(get(alice, "/certificates")).bodyText().contains("alice.example.com", "\"owner\":\"alice\"");
+        assertThat(get(alice, "/certificates?q=bob")).bodyJson().isLenientlyEqualTo("{\"data\":[]}");
+        assertThat(get(KEY, "/certificates")).bodyText()
+                .contains("alice.example.com", "bob.example.com", "admin.example.com", "\"owner\":\"bob\"");
+    }
+
+    /**
      * 枚举全部接口,以 bob 的身份访问 alice 的站点。
      * 新增接口时这里会失败,提醒确认普通用户能否访问。
      */
@@ -84,6 +109,8 @@ class AccessTest extends IntegrationTest {
 
         Map<String, Integer> expected = new TreeMap<>(Map.ofEntries(
                 Map.entry("/me GET", 200),
+                Map.entry("/overview GET", 200),
+                Map.entry("/certificates GET", 200),
                 Map.entry("/sites GET", 200),
                 Map.entry("/sites POST", 422),
                 Map.entry("/sites/{siteId} GET", 404),

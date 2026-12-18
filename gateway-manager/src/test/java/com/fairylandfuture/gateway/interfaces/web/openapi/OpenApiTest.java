@@ -63,7 +63,8 @@ class OpenApiTest extends IntegrationTest {
     @Test
     void marksAdminOnlyOperations() {
         assertThat(operations.get("POST /api/v1/upstreams").get("description").asString()).contains("需要管理员权限");
-        for (String open : List.of("GET /api/v1/upstreams", "POST /api/v1/sites", "POST /api/v1/sites/{siteId}/keys")) {
+        for (String open : List.of("GET /api/v1/upstreams", "POST /api/v1/sites", "POST /api/v1/sites/{siteId}/keys",
+                "GET /api/v1/overview", "GET /api/v1/certificates")) {
             assertThat(operations.get(open).path("description").asString("")).as(open).doesNotContain("需要管理员权限");
         }
     }

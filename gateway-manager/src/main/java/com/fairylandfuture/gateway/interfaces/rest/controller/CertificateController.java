@@ -1,14 +1,23 @@
 package com.fairylandfuture.gateway.interfaces.rest.controller;
 
+import com.fairylandfuture.gateway.application.contract.command.CertificateQuery;
+import com.fairylandfuture.gateway.application.contract.shared.CurrentUser;
 import com.fairylandfuture.gateway.application.service.CertificateServiceApplication;
+import com.fairylandfuture.gateway.common.enums.CertificateState;
 import com.fairylandfuture.gateway.common.response.Response;
 import com.fairylandfuture.gateway.interfaces.rest.payload.certificate.CertificateResponse;
+import com.fairylandfuture.gateway.interfaces.rest.payload.certificate.SiteCertificateResponse;
+import com.fairylandfuture.gateway.interfaces.web.shared.CallerAttribute;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -19,6 +28,31 @@ import java.util.List;
 class CertificateController {
 
     private final CertificateServiceApplication service;
+
+    /**
+     * 普通用户也可以访问,只返回他自己站点的。按所有者过滤在应用层完成。
+     */
+    @Operation(summary = "全部站点的证书", description = """
+            跨站点查询,每个域名一条,新绑定的域名在前。管理员得到全部站点的,普通用户得到自己站点的。
+            不包含管理域名的证书,它在系统状态里。翻页时把上一页最后一条的 id 传给 before。""")
+    @GetMapping("/api/v1/certificates")
+    Response<List<SiteCertificateResponse>> search(
+            @RequestAttribute(CallerAttribute.NAME) CurrentUser caller,
+            @Parameter(description = "只返回这种状态的证书,不传时不限制")
+            @RequestParam(required = false) CertificateState state,
+            @Parameter(description = "为 true 时只返回需要处理的:FAILED、EXPIRED,或 lastError 有值")
+            @RequestParam(defaultValue = "false") boolean attention,
+            @Parameter(description = "只返回域名里包含这段内容的证书,不区分大小写。国际化域名按 punycode 匹配")
+            @RequestParam(required = false) String q,
+            @Parameter(description = "只返回编号小于它的记录。翻页时填写上一页最后一条的 id,不传时从最新的开始",
+                    schema = @Schema(type = "integer", format = "int64"))
+            @RequestParam(defaultValue = "" + Long.MAX_VALUE) long before,
+            @Parameter(description = "返回的条数,最多 500")
+            @RequestParam(defaultValue = "100") int limit) {
+        CertificateQuery query = CertificateQuery.builder()
+                .state(state).attention(attention).keyword(q).before(before).limit(limit).build();
+        return Response.success(service.search(caller, query).stream().map(SiteCertificateResponse::of).toList());
+    }
 
     @Operation(summary = "站点的证书", description = "每个域名一条。一个域名签发失败,不影响其他域名。")
     @GetMapping("/api/v1/sites/{siteId}/certificates")

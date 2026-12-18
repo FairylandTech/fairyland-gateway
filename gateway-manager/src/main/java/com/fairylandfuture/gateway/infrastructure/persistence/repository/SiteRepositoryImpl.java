@@ -116,6 +116,11 @@ class SiteRepositoryImpl implements SiteRepository {
     }
 
     @Override
+    public long count(Long ownerId) {
+        return sites.selectCount(Wrappers.<SiteDO>lambdaQuery().eq(ownerId != null, SiteDO::getOwnerId, ownerId));
+    }
+
+    @Override
     public boolean isOwner(long siteId, long userId) {
         return sites.exists(Wrappers.<SiteDO>lambdaQuery().eq(SiteDO::getId, siteId).eq(SiteDO::getOwnerId, userId));
     }

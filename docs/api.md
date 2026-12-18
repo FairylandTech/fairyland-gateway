@@ -193,6 +193,41 @@ POST /api/v1/sites/1/certificates/www.example.com/retry
 
 `POST /api/v1/sites/{id}/certificates/retry` 重试站点全部失败的证书,跳过其中还在等待的域名。
 
+## 总览
+
+`GET /api/v1/overview` 返回站点、域名、后端的数量,以及证书按状态的数量。管理员得到整个网关的,普通用户得到自己站点的:
+
+```json
+{
+  "code": 200,
+  "message": "成功",
+  "data": {
+    "sites": 12,
+    "domains": 1340,
+    "upstreams": 5,
+    "certificates": { "active": 1300, "pending": 30, "failed": 8, "expired": 2, "renewalFailing": 3, "waitingDns": 12 }
+  },
+  "traceId": "4bac66ceb4fc4ad8919d96eb2930409b"
+}
+```
+
+- 每个域名一张证书,`active`、`pending`、`failed`、`expired` 相加等于 `domains`。刚绑定、还没有开始申请的域名算在 `pending` 里。
+- `renewalFailing` 是证书有效、但最近一次续期失败的数量,包含在 `active` 里。`waitingDns` 是域名还没有解析到网关的数量,包含在 `pending` 里。
+- `upstreams` 是全部后端的数量,不区分所有者。
+- 不包含管理域名的证书,它在 `GET /api/v1/system/status` 里。
+
+`GET /api/v1/certificates` 跨站点列出证书,每个域名一条。除了[站点的证书](#证书)里的字段,还有所属站点的 `siteId`、`siteName` 和所有者 `owner`。普通用户只得到自己站点的,同样不包含管理域名的证书。
+
+| 参数             | 作用                                                                                     |
+|------------------|------------------------------------------------------------------------------------------|
+| `state`          | 只返回这种状态的:`PENDING`、`ACTIVE`、`FAILED`、`EXPIRED`                                |
+| `attention=true` | 只返回需要处理的:`FAILED`、`EXPIRED`,或 `lastError` 有值                                |
+| `q`              | 只返回域名里包含这段内容的,不区分大小写,最长 253 个字符。国际化域名按 punycode 匹配      |
+| `limit`          | 返回的条数,默认 100,最多 500                                                           |
+| `before`         | 翻页时填写上一页最后一条的 `id`                                                          |
+
+新绑定的域名在前。参数可以一起使用。没有总数:返回的条数少于 `limit` 时就是最后一页,各种状态的数量可以从总览里得到。
+
 ## 读超时
 
 Kong 把请求转发给后端后,默认最多等待 60 秒。后端需要更长时间才开始返回时,在 `PROXY` 规则上设置 `readTimeout`,单位是秒,范围是 1 到 3600:
@@ -278,6 +313,7 @@ curl https://api.example.com/api/orders -H "X-API-Key: gsk_…"
 |                          | 管理员(`ADMIN`)             | 普通用户(`USER`) |
 |--------------------------|-----------------------------|------------------|
 | 站点、证书、发布版本、访问密钥 | 全部                  | 只有自己的       |
+| 总览、全部站点的证书     | 整个网关                    | 只有自己的站点   |
 | 后端                     | 增、删、改、查              | 只能查看和使用   |
 | API Key                  | 自己的,可以为他人创建、删除 | 自己的           |
 | 用户、操作日志、系统状态 | 可以                        | 不可以           |
@@ -312,6 +348,8 @@ POST /api/v1/users/2/api-keys
 | `POST /api/v1/sites/{id}/certificates/retry`                               | 立即重试站点全部失败的证书                                    |
 | `POST /api/v1/sites/{id}/certificates/{域名}/retry`                        | 立即重试一个域名的证书                                        |
 | `GET` `POST /api/v1/sites/{id}/keys`,`DELETE /api/v1/sites/{id}/keys/{密钥编号}` | 管理站点的访问密钥                                  |
+| `GET /api/v1/overview`                                                     | 站点、域名、后端和证书的数量                                  |
+| `GET /api/v1/certificates?state=&attention=&q=&limit=100&before={id}`      | 全部站点的证书,新绑定的域名在前                              |
 | `GET /api/v1/me`                                                           | 当前用户                                                      |
 | `GET` `POST /api/v1/api-keys`,`DELETE /api/v1/api-keys/{id}`               | 管理自己的密钥                                                |
 | `GET` `POST /api/v1/users`,`GET` `PUT` `DELETE /api/v1/users/{id}`         | 管理用户(管理员)                                              |

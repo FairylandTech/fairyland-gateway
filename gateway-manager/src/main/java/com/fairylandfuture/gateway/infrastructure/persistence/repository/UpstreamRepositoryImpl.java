@@ -45,6 +45,11 @@ class UpstreamRepositoryImpl implements UpstreamRepository {
     }
 
     @Override
+    public long count() {
+        return upstreams.selectCount(null);
+    }
+
+    @Override
     public Optional<UpstreamDomain> findById(long id) {
         return Optional.ofNullable(upstreams.selectById(id))
                 .map(row -> toDomain(row, targets.selectList(Wrappers.<UpstreamTargetDO>lambdaQuery()
