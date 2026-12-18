@@ -12,7 +12,7 @@
 
 - manager 默认使用 `latest` 镜像。要固定版本时,把 `.env` 里的 `MANAGER_VERSION` 改成 `v0.2.0` 这样的版本号,再运行一次。
 - 80 或 443 被占用时,修改 `.env` 里的 `HTTP_PORT` 和 `HTTPS_PORT`,再运行一次。
-- 提示网段冲突(`Pool overlaps`)时,把 `.env` 里的 `CONTROL_SUBNET`、`CONTROL_IP_RANGE`、`KONG_ADMIN_IP` 三项一起改掉。
+- 提示网段冲突(`Pool overlaps`)时,把 `.env` 里的 `CONTROL_SUBNET`、`CONTROL_IP_RANGE`、`KONG_ADMIN_IP` 三项一起改掉。启用了[单独部署的管理前端](#单独部署的管理前端)时,还要修改 `WEB_IP`。
 - `.env` 里的 `GATEWAY_MASTER_KEY` 用来加密证书私钥,要另外备份,并与数据库备份分开保存。
 
 ## 生产环境
@@ -42,7 +42,7 @@ cd /opt/fairyland-gateway
 | 脚本                        | 检查内容                                                              |
 |-----------------------------|-----------------------------------------------------------------------|
 | `./scripts/smoke.sh`        | 在已安装的网关上临时添加并删除一个站点,检查 API、Kong、静态文件、访问控制和权限 |
-| `./scripts/cert-test.sh`    | 证书签发、续期和管理域名。使用测试证书机构 Pebble,不需要域名和公网    |
+| `./scripts/cert-test.sh`    | 证书签发、续期、管理域名和单独部署的管理前端(用一个简单的 nginx 代替)。使用测试证书机构 Pebble,不需要域名和公网    |
 | `./scripts/migrate-test.sh` | 演练备份、删除、在新目录恢复                                          |
 
 后两个会临时另起一套独立的网关,使用 18080、18443、18088 端口,不影响正在运行的网关,结束后自动删除。不要同时运行这两个。
@@ -73,6 +73,12 @@ git pull
 只更新 manager 时网站访问不中断;Kong 的镜像或设置有变化时会短暂中断。manager 启动时会自动添加缺少的表和字段,不能直接退回旧版本;需要退回时,用更新前的备份恢复。
 
 以前的版本用 Flyway 管理表结构。更新后它的记录表 `flyway_schema_history` 会留在数据库里,不再使用,可以不处理。
+
+### 升级到 0.2.3
+
+新增了可选的[单独部署的管理前端](#单独部署的管理前端)。不启用时,管理页面和 Kong 的配置都与以前相同,已有的 `.env` 不用修改。
+
+用 `start.sh` 部署、并且要启用它时,先用新版本的 `deploy/prod` 覆盖服务器上的文件(保留 `.env`),再运行 `start.sh`。只更新 manager 镜像时,`.env` 里的新设置不起作用。
 
 ### 升级到 0.2.2
 
@@ -171,6 +177,59 @@ manager 自带管理页面,可以管理站点、后端、用户和各种密钥,�
 - 日常调用建议为每个人创建单独的密钥,不要共用 `.env` 里的内置管理员密钥。
 - 签发失败后可以调用 `POST /api/v1/system/certificate/retry` 重试,距离上次尝试要超过 15 分钟。
 - 配置格式有错,或者域名已被站点使用时,manager 会拒绝启动,原因在 `docker compose logs manager`。已有网站不受影响。
+
+## 单独部署的管理前端
+
+管理页面可以换成独立的前端容器 `admin-web`。默认不启用,使用 manager 自带的页面。启用后,[管理域名](#管理域名)按路径转发:
+
+| 路径                                           | 转给                                              |
+|------------------------------------------------|---------------------------------------------------|
+| `/api/`                                        | manager                                           |
+| `/ui/docs`、`/ui/api-docs`、`/ui/swagger-ui/`  | manager,API 文档                                  |
+| `/`、`/ui/`                                    | `GATEWAY_WEB_URL`。`GATEWAY_ADMIN_ALLOW` 同样有效 |
+| 其他路径                                       | 不转发,返回 404                                   |
+
+下面的命令都在项目根目录执行。用 `start.sh` 部署时,在 `start.sh` 所在的目录执行,并把 `./deploy/install.sh` 换成 `./start.sh 数据根目录`。
+
+### 启用
+
+1. 先设置好管理域名,证书状态是 `ACTIVE`。没有管理域名时,`GATEWAY_WEB_URL` 不起作用,只能通过隧道打开前端。
+2. 在 `.env` 中设置:
+
+   ```text
+   COMPOSE_PROFILES=web
+   GATEWAY_WEB_URL=http://admin-web:8080
+   ```
+
+3. 运行 `./deploy/install.sh`。它会先下载前端的镜像,下载失败时不改动正在运行的网关。
+
+- `GATEWAY_WEB_URL` 只能填写 `http://主机` 或 `http://主机:端口`。格式不正确时 manager 会拒绝启动,原因在 `docker compose logs manager`。已有网站不受影响。
+- 镜像由 `WEB_IMAGE` 和 `WEB_VERSION` 指定,不填时使用默认值。`start.sh` 的版本参数只表示 manager 的版本。
+- 前端的 IP 是固定的,默认 `172.30.0.11`。修改过 `CONTROL_SUBNET` 时,要在 `WEB_IP` 里填写新网段里的一个 IP,不能在 `CONTROL_IP_RANGE` 里。
+- 前端容器停止时,只有页面打不开,API 和网站不受影响。
+
+### 更新
+
+修改 `.env` 里的 `WEB_VERSION`(使用 `latest` 时不用改),再运行 `./deploy/install.sh`。
+
+### 通过 SSH 隧道打开
+
+前端也监听服务器本机的 8089 端口(`WEB_PORT`)。在自己的电脑上建立隧道,再打开 `http://127.0.0.1:8089/`:
+
+```text
+ssh -L 8089:127.0.0.1:8089 用户@服务器
+```
+
+这样访问不经过 Kong,`/api/` 的请求也会发到前端容器。前端镜像自己把 `/api/` 转发给 `http://manager:8080` 时才能登录和操作,并且操作日志里的 IP 是前端容器的。镜像没有转发时只能看到页面,请改用管理域名,或 [manager 自带的页面](#管理页面)(8088 端口)。
+
+### 回退
+
+1. 清空 `.env` 里的 `GATEWAY_WEB_URL`,再运行 `./deploy/install.sh`。管理域名恢复为 manager 自带的页面。
+2. 不再需要前端容器时,清空 `COMPOSE_PROFILES`,再停止并删除容器。只清空设置不会停止已经运行的容器:
+
+   ```bash
+   docker compose rm --stop --force admin-web
+   ```
 
 ## 备份和迁移
 

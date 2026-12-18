@@ -36,6 +36,13 @@ docker run --rm --user 0 --entrypoint sh -v "$PWD/data/kong:/data" -v "$PWD/data
 # 先下载,失败时正在运行的网关不受影响
 docker compose pull manager ||
   die "无法下载 manager 镜像。请检查网络和 .env 里的 MANAGER_VERSION;镜像不公开时,先运行 docker login ghcr.io"
+if web_enabled; then
+  subnet=$(env_value CONTROL_SUBNET)
+  [[ -n $(env_value WEB_IP) || ${subnet:-172.30.0.0/24} == 172.30.0.0/24 ]] ||
+    die "修改过 CONTROL_SUBNET,启用管理前端时还要在 .env 里设置 WEB_IP:新网段里的一个 IP,不能在 CONTROL_IP_RANGE 里"
+  docker compose pull admin-web ||
+    die "无法下载管理前端的镜像。请检查网络和 .env 里的 WEB_IMAGE、WEB_VERSION;镜像不公开时,先运行 docker login"
+fi
 
 # 从 0.1.1 或更早版本升级:容器、网络和数据库的位置都变了。旧卷保留不删
 if old_database_pending; then

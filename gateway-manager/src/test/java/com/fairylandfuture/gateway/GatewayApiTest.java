@@ -183,6 +183,26 @@ class GatewayApiTest extends IntegrationTest {
     }
 
     @Test
+    void emptyGatewayIsInSync() throws IOException {
+        reconcile();
+
+        assertThat(kong.loads).as("Kong 也没有任何配置,不用下发").isZero();
+        assertThat(Files.readString(kongYml())).isEqualTo("_format_version: '3.0'\n");
+        assertThat(call(HttpMethod.GET, "/api/v1/system/status", null)).bodyJson()
+                .isLenientlyEqualTo("{\"data\":{\"inSync\":true}}");
+    }
+
+    @Test
+    void reconcileClearsKongWhenDatabaseIsEmpty() {
+        kong.config = "_format_version: '3.0'\nupstreams:\n- name: up-1\n";
+        reconcile();
+        assertThat(kong.config).isEqualTo("_format_version: '3.0'\n");
+
+        reconcile();
+        assertThat(kong.loads).as("清空后不重复下发").isEqualTo(1);
+    }
+
+    @Test
     void queriesReleaseDatabaseConnections() {
         createUpstream("a", "a:80");
         createSite("a.example.com", "/", "a");

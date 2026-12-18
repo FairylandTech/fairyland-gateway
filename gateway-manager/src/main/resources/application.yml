@@ -67,6 +67,8 @@ gateway:
   admin-domain: ${GATEWAY_ADMIN_DOMAIN:}
   # 允许访问管理域名的 IP 或网段,逗号分隔,为空时不限制
   admin-allow: ${GATEWAY_ADMIN_ALLOW:}
+  # 单独部署的管理前端,格式为 http://主机[:端口]。设置后,管理域名的页面转给它。为空时使用 manager 自带的页面
+  web-url: ${GATEWAY_WEB_URL:}
   # 本网关的公网 IP,逗号分隔。设置后,域名解析到这些 IP 时才申请证书。为空时不检查
   public-ips: ${GATEWAY_PUBLIC_IPS:}
   # 单个站点最多绑定的域名数
@@ -84,9 +86,10 @@ gateway:
     keep: ${RELEASE_KEEP:5}
   # 不允许登记为后端的地址:网关自己的服务名、容器名和内部网段
   reserved-hosts: >-
-    kong,manager,static,postgres,
+    kong,manager,static,postgres,admin-web,
     ${CONTAINER_PREFIX:fairyland-gateway}-kong,${CONTAINER_PREFIX:fairyland-gateway}-manager,
-    ${CONTAINER_PREFIX:fairyland-gateway}-nginx,${CONTAINER_PREFIX:fairyland-gateway}-postgres
+    ${CONTAINER_PREFIX:fairyland-gateway}-nginx,${CONTAINER_PREFIX:fairyland-gateway}-postgres,
+    ${CONTAINER_PREFIX:fairyland-gateway}-admin-web
   control-subnet: ${CONTROL_SUBNET:172.30.0.0/24}
   reconcile-initial-delay: 5s
   reconcile-interval: 1m

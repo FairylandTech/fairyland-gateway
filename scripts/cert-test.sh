@@ -69,9 +69,9 @@ bad_requests=$(grep -vc '^200$' requests.log)
 check "续期期间 $(wc -l < requests.log | tr -d ' ') 次请求没有失败" "failed=$bad_requests;" "failed=0;"
 
 echo "管理域名"
-admin_api() { # admin_api <http|https> <路径>,通过 Kong 访问管理 API
+admin_api() { # admin_api <http|https> <路径> [curl 参数…],通过 Kong 访问管理 API
   printf 'header = "Authorization: Bearer %s"\n' "$GATEWAY_ADMIN_KEY" |
-    web "$1" "$ADMIN$2" -K - -w ' HTTP=%{http_code}'
+    web "$1" "$ADMIN$2" -K - -w ' HTTP=%{http_code}' "${@:3}"
 }
 check "证书自动签发" "$(wait_for 60 "\"domain\":\"$ADMIN\",\"state\":\"ACTIVE\"" api GET /system/status)" "\"domain\":\"$ADMIN\",\"state\":\"ACTIVE\""
 check "可以通过 HTTPS 调用 API" "$(wait_for 10 HTTP=200 admin_api https /api/v1/me)" '"name":"admin"'
@@ -84,6 +84,46 @@ check "普通站点不能使用管理域名" "$(api POST /sites "{\"name\":\"x\"
 GATEWAY_ADMIN_ALLOW=203.0.113.1 docker compose up -d --no-deps --wait manager >/dev/null 2>&1
 check "不在白名单里的 IP 被拒绝" "$(wait_for 30 HTTP=403 admin_api https /api/v1/me)" HTTP=403
 check "白名单不影响网站" "$(web https "$GOOD")" "Welcome to nginx"
+
+echo "单独部署的管理前端"
+code() { web "$1" "$ADMIN$2" -o /dev/null -w '%{http_code} %{redirect_url}'; }
+printf 'COMPOSE_PROFILES=web\nGATEWAY_WEB_URL=http://admin-web:8080\n' >> .env
+rm -f stop
+( while [[ ! -f stop ]]; do admin_api https /api/v1/me; sleep 0.2; done > api.log 2>&1 ) & requests=$!
+if ! ./deploy/install.sh > install.log 2>&1; then touch stop; tail -60 install.log; exit 1; fi
+sleep 15; touch stop; wait "$requests" # Kong 最多 10 秒更新解析
+check "启用期间 API 请求没有发到前端" "to-web=$(grep -c admin-web api.log);" "to-web=0;"
+check "首页转给前端" "$(wait_for 30 "admin-web $ADMIN/" web https "$ADMIN/")" "admin-web $ADMIN/"
+check "/ui/ 转给前端" "$(web https "$ADMIN/ui/assets/a.js?v=1")" "admin-web $ADMIN/ui/assets/a.js?v=1"
+check "/api/ 仍由 manager 处理" "$(admin_api https /api/v1/me)" '"name":"admin"'
+check "/ui/docs 仍由 manager 处理" "$(code https /ui/docs)" "302 https://$ADMIN:18443/ui/swagger-ui/index.html"
+check "/ui/api-docs 仍由 manager 处理" "$(web https "$ADMIN/ui/api-docs")" '"openapi":"3'
+check "/ui/api-docs/swagger-config 仍由 manager 处理" "$(web https "$ADMIN/ui/api-docs/swagger-config")" '"url"'
+check "/ui/swagger-ui/ 仍由 manager 处理" "$(web https "$ADMIN/ui/swagger-ui/index.html")" "Swagger UI"
+for p in /healthz /ui /index.html /other; do check "$p 返回 404" "$(web https "$ADMIN$p")" "no Route matched"; done
+check "用 HTTP 调用 API 时报错,不跳转" "$(admin_api http /api/v1/me)" HTTP=426
+for p in / /ui/ /ui/docs /ui/api-docs /ui/swagger-ui/index.html; do
+  check "用 HTTP 打开 $p 时跳转" "$(code http "$p")" "308 https://$ADMIN$p"
+done
+check "配置一致" "$(api GET /system/status)" '"inSync":true'
+check "通过管理域名新建用户" "$(admin_api https /api/v1/users -H 'Content-Type: application/json' -d '{"name":"web-test","role":"USER"}')" HTTP=201
+ip=$(api GET '/audit-logs?limit=1' | sed -n 's/.*"path":"\/api\/v1\/users".*"ip":"\([^"]*\)".*/\1/p')
+case $ip in ''|172.30.1.10|172.30.1.11) r="ip=$ip" ;; *) r=client ;; esac
+check "操作日志记录访客的 IP,不是 Kong 或前端的" "$r" client
+check "只监听本机的端口可以打开前端" "$(curl -sS -m 10 http://127.0.0.1:18089/)" "admin-web 127.0.0.1/"
+docker compose stop admin-web >/dev/null 2>&1
+check "前端停止后,页面返回 5xx" "$(web https "$ADMIN/" -m 30 -o /dev/null -w '%{http_code};%{time_total}')" "50"
+check "前端停止后,API 正常" "$(admin_api https /api/v1/me)" HTTP=200
+check "前端停止后,网站正常" "$(web https "$GOOD")" "Welcome to nginx"
+GATEWAY_ADMIN_ALLOW=203.0.113.1 docker compose up -d --wait manager admin-web >/dev/null 2>&1
+check "白名单限制页面" "$(wait_for 30 '403 ' code https /)" "403 "
+check "白名单限制 API" "$(admin_api https /api/v1/me)" HTTP=403
+check "白名单限制 API 文档" "$(code https /ui/docs)" "403 "
+sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' -e 's/^GATEWAY_WEB_URL=.*/GATEWAY_WEB_URL=/' .env > .env.new && mv .env.new .env
+if ! ./deploy/install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
+check "回退后恢复为 manager 自带的页面" "$(wait_for 30 '网关管理' web https "$ADMIN/")" "网关管理"
+docker compose rm --stop --force admin-web >/dev/null 2>&1
+check "可以删除前端容器" "containers=$(docker ps -aq --filter "name=$PROJECT-admin-web");" "containers=;"
 
 echo "manager 停机"
 docker compose stop manager >/dev/null 2>&1
