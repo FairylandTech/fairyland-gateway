@@ -60,10 +60,10 @@ public class SiteServiceApplication {
 
     /**
      * 管理员看到全部站点,普通用户只看到自己的。externalRef 不为 null 时只返回有这个标识的站点。
+     * 普通用户只读取自己的站点,不读取别人站点的域名和规则。
      */
     public List<SiteResult> list(CurrentUser caller, String externalRef) {
-        return sites.findAll().stream()
-                .filter(site -> caller.isAdmin() || site.isOwnedBy(caller.getUserId()))
+        return (caller.isAdmin() ? sites.findAll() : sites.findByOwner(caller.getUserId())).stream()
                 .filter(site -> externalRef == null || externalRef.equals(site.getExternalRef()))
                 .map(SiteResult::of).toList();
     }

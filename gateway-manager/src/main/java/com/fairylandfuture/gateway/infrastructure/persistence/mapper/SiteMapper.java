@@ -16,6 +16,9 @@ public interface SiteMapper extends BaseMapper<SiteDO> {
     @Select(SELECT + "order by s.id")
     List<SiteDO> selectAllWithOwner();
 
+    @Select(SELECT + "where s.owner_id = #{ownerId} order by s.id")
+    List<SiteDO> selectByOwnerWithOwner(long ownerId);
+
     /**
      * 按名称、外部标识和域名搜索。keyword 是小写的关键字,prefix 和 contains 是由它生成的 like 模式。
      * 先找出匹配的域名并按站点分组,再与名称、外部标识的匹配合并,每个站点取最好的一档:

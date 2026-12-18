@@ -90,21 +90,35 @@ class SiteRepositoryImpl implements SiteRepository {
         return names.stream().map(DomainName::getValue).toList();
     }
 
-    @Override
-    public List<SiteDomain> findAll() {
-        Map<Long, List<SiteHostDO>> domainsBySite = domains.selectList(Wrappers.<SiteHostDO>lambdaQuery()
-                        .orderByAsc(SiteHostDO::getSiteId, SiteHostDO::getPosition)).stream()
-                .collect(groupingBy(SiteHostDO::getSiteId));
-        Map<Long, List<SiteRuleDO>> rulesBySite = rules.selectWithUpstream(null).stream()
-                .collect(groupingBy(SiteRuleDO::getSiteId));
-        Map<Long, List<SiteIpRuleDO>> ipRulesBySite = ipRules.selectList(Wrappers.<SiteIpRuleDO>lambdaQuery()
-                        .orderByAsc(SiteIpRuleDO::getSiteId, SiteIpRuleDO::getPosition)).stream()
-                .collect(groupingBy(SiteIpRuleDO::getSiteId));
-        return sites.selectAllWithOwner().stream()
+    /**
+     * 各项都按站点编号和顺序排列。
+     */
+    private static List<SiteDomain> assemble(List<SiteDO> siteRows, List<SiteHostDO> domainRows,
+                                             List<SiteIpRuleDO> ipRuleRows, List<SiteRuleDO> ruleRows) {
+        Map<Long, List<SiteHostDO>> domainsBySite = domainRows.stream().collect(groupingBy(SiteHostDO::getSiteId));
+        Map<Long, List<SiteIpRuleDO>> ipRulesBySite = ipRuleRows.stream().collect(groupingBy(SiteIpRuleDO::getSiteId));
+        Map<Long, List<SiteRuleDO>> rulesBySite = ruleRows.stream().collect(groupingBy(SiteRuleDO::getSiteId));
+        return siteRows.stream()
                 .map(row -> toDomain(row, domainsBySite.getOrDefault(row.getId(), List.of()),
                         ipRulesBySite.getOrDefault(row.getId(), List.of()),
                         rulesBySite.getOrDefault(row.getId(), List.of())))
                 .toList();
+    }
+
+    @Override
+    public List<SiteDomain> findAll() {
+        return assemble(sites.selectAllWithOwner(),
+                domains.selectList(Wrappers.<SiteHostDO>lambdaQuery()
+                        .orderByAsc(SiteHostDO::getSiteId, SiteHostDO::getPosition)),
+                ipRules.selectList(Wrappers.<SiteIpRuleDO>lambdaQuery()
+                        .orderByAsc(SiteIpRuleDO::getSiteId, SiteIpRuleDO::getPosition)),
+                rules.selectWithUpstream(null));
+    }
+
+    @Override
+    public List<SiteDomain> findByOwner(long ownerId) {
+        return assemble(sites.selectByOwnerWithOwner(ownerId), domains.selectByOwner(ownerId),
+                ipRules.selectByOwner(ownerId), rules.selectWithUpstreamByOwner(ownerId));
     }
 
     @Override

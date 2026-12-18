@@ -39,6 +39,8 @@ POST /api/v1/sites
 
 后端容器要加入 `fairylandfuture-gateway-net` 网络,才能用容器名登记。也可以填写内网 IP 或域名。
 
+请求带 `Accept-Encoding: gzip` 时,超过 2 KB 的响应会压缩,例如带全部域名的站点列表。浏览器会自动处理,curl 要加 `--compressed`。
+
 ## 返回格式
 
 成功和出错使用相同的 JSON 格式:

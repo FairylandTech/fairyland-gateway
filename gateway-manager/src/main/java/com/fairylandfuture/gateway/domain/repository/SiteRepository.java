@@ -16,6 +16,11 @@ public interface SiteRepository {
      */
     List<SiteDomain> findAll();
 
+    /**
+     * 该用户的站点,按编号排序。只读取这些站点的域名和规则。
+     */
+    List<SiteDomain> findByOwner(long ownerId);
+
     Optional<SiteDomain> findById(long id);
 
     /**

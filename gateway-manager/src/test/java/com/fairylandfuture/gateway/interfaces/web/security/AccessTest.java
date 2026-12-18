@@ -66,6 +66,28 @@ class AccessTest extends IntegrationTest {
     }
 
     /**
+     * 普通用户的列表只读取自己的站点,内容要与逐个查看的完全相同。
+     */
+    @Test
+    void usersListTheSameContentAsDetails() {
+        callAs(bob, HttpMethod.POST, "/api/v1/sites", site("bob.example.com", "/", "web"));
+        assertThat(callAs(alice, HttpMethod.POST, "/api/v1/sites", """
+                {"name":"完整","domains":["a2.example.com","a1.example.com"],"externalRef":"order-1",
+                 "ipAllow":["203.0.113.0/24"],"ipDeny":["203.0.113.9"],
+                 "rules":[{"path":"/","type":"STATIC","spaFallback":true},
+                          {"path":"/api/","type":"PROXY","upstream":"web","requireKey":true,"readTimeout":90,
+                           "rateLimit":{"second":10,"minute":100}}]}""")).hasStatus(201);
+        callAs(alice, HttpMethod.POST, "/api/v1/sites", site("a3.example.com", "/", "web"));
+
+        List<Object> list = JsonPath.read(text(get(alice, "/sites")), "$.data");
+        assertThat(list).containsExactly(JsonPath.read(text(get(alice, "/sites/2")), "$.data"),
+                JsonPath.read(text(get(alice, "/sites/3")), "$.data"));
+        assertThat(JsonPath.<List<Object>>read(text(get(alice, "/sites?externalRef=order-1")), "$.data[*].id"))
+                .containsExactly(2);
+        assertThat(JsonPath.<List<Object>>read(text(get(bob, "/sites?externalRef=order-1")), "$.data")).isEmpty();
+    }
+
+    /**
      * 总览和跨站点的证书列表不带站点编号,由应用层按所有者过滤。
      */
     @Test
