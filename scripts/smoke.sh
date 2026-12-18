@@ -31,7 +31,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker rm -f "$BACKEND" >/dev/null 2>&1
-docker run -d --name "$BACKEND" --network "${GATEWAY_NET:-fairyland-gateway-net}" nginx:stable >/dev/null || exit 1
+docker run -d --name "$BACKEND" --network "${GATEWAY_NET:-fairylandfuture-gateway-net}" nginx:stable >/dev/null || exit 1
 
 check "没有密钥时拒绝访问" "$(curl -sS -o /dev/null -w '%{http_code}' "$API/sites")" 401
 check "Kong 可以连接" "$(api GET /system/status)" '"kongReachable":true'

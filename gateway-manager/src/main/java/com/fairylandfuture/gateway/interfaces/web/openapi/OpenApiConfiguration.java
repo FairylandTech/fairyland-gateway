@@ -39,7 +39,7 @@ class OpenApiConfiguration {
     @Bean
     OpenAPI openApi() {
         return new OpenAPI()
-                .info(new Info().title("Fairyland Gateway 管理 API").version("v1").description("""
+                .info(new Info().title("FairylandFuture Gateway 管理 API").version("v1").description("""
                         所有接口都需要 API Key,点击 Authorize 填写后可以直接调用。**调用的是真实的网关,修改会立即生效。**
 
                         | 状态码 | 含义 |

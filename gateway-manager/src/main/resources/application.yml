@@ -81,9 +81,9 @@ gateway:
   # 不允许登记为后端的地址:网关自己的服务名、容器名和内部网段
   reserved-hosts: >-
     kong,manager,static,postgres,admin-web,
-    ${CONTAINER_PREFIX:fairyland-gateway}-kong,${CONTAINER_PREFIX:fairyland-gateway}-manager,
-    ${CONTAINER_PREFIX:fairyland-gateway}-nginx,${CONTAINER_PREFIX:fairyland-gateway}-postgres,
-    ${CONTAINER_PREFIX:fairyland-gateway}-admin-web
+    ${CONTAINER_PREFIX:fairylandfuture-gateway}-kong,${CONTAINER_PREFIX:fairylandfuture-gateway}-manager,
+    ${CONTAINER_PREFIX:fairylandfuture-gateway}-nginx,${CONTAINER_PREFIX:fairylandfuture-gateway}-postgres,
+    ${CONTAINER_PREFIX:fairylandfuture-gateway}-admin-web
   control-subnet: ${CONTROL_SUBNET:172.30.0.0/24}
   reconcile-initial-delay: 5s
   reconcile-interval: 1m

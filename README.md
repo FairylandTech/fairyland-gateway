@@ -1,4 +1,4 @@
-# Fairyland Gateway
+# FairylandFuture Gateway
 
 基于 Kong 和 Java 的自托管网关。通过 API 就能绑定域名,添加反向代理或发布静态网站,HTTPS 证书自动签发和续期。
 
@@ -67,7 +67,7 @@ Kong 运行和重启都不依赖 manager 和 Postgres。
 
 | 网络                     | 成员                  |
 |--------------------------|-----------------------|
-| `fairyland-gateway-net`  | Kong、你的后端容器    |
+| `fairylandfuture-gateway-net`  | Kong、你的后端容器    |
 | `fairyland-control-net`  | Kong、manager、static,以及可选的 admin-web |
 | `fairyland-database-net` | manager、Postgres     |
 
@@ -90,7 +90,7 @@ cd fairylandfuture-gateway
 启动一个示例后端,再用 API 给它绑定域名:
 
 ```bash
-docker run -d --name demo --network fairyland-gateway-net nginx:stable
+docker run -d --name demo --network fairylandfuture-gateway-net nginx:stable
 
 KEY=$(sed -n 's/^GATEWAY_ADMIN_KEY=//p' .env)
 API=http://127.0.0.1:8088/api/v1

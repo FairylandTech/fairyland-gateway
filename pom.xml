@@ -12,10 +12,10 @@
     </parent>
 
     <groupId>com.fairylandfuture</groupId>
-    <artifactId>fairyland-gateway</artifactId>
+    <artifactId>fairylandfuture-gateway</artifactId>
     <version>${revision}</version>
     <packaging>pom</packaging>
-    <name>Fairyland Gateway</name>
+    <name>FairylandFuture Gateway</name>
     <url>https://github.com/FairylandTech/fairylandfuture-gateway</url>
     <licenses>
         <license>
@@ -38,7 +38,7 @@
         <dependencies>
             <dependency>
                 <groupId>com.fairylandfuture</groupId>
-                <artifactId>fairyland-gateway-common</artifactId>
+                <artifactId>fairylandfuture-gateway-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

@@ -18,7 +18,12 @@ set_if_empty() {
   echo "已在 .env 中设置 $1"
 }
 
-[[ -f .env ]] || ( umask 077; cat .env.example > .env )
+if [[ -f .env ]]; then
+  # 以前的版本默认使用 fairyland-gateway-net 网络。已安装的网关沿用它,已接入的后端容器不用改
+  if docker network inspect fairyland-gateway-net >/dev/null 2>&1; then set_if_empty GATEWAY_NET fairyland-gateway-net; fi
+else
+  ( umask 077; cat .env.example > .env )
+fi
 set_if_empty GATEWAY_ADMIN_KEY "$(openssl rand -hex 32)"
 set_if_empty GATEWAY_MASTER_KEY "$(openssl rand -hex 32)"
 set_if_empty DB_PASSWORD "$(openssl rand -hex 24)"

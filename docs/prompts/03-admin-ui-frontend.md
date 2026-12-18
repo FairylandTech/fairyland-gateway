@@ -9,7 +9,7 @@
 
 ---
 
-请在本仓库(`FairylandTech/fairylandfuture-gateway-ui`,分支 `main`,目前只有 `AGENTS.md`、`CLAUDE.md` 和设计稿目录 `design/`,还没有工程代码)实现 **Fairyland Gateway 的管理前端**:一个 React 单页应用,打包成 Docker 镜像发布到 ghcr.io,作为 gateway 的 `admin-web` 容器与网关一起部署。
+请在本仓库(`FairylandTech/fairylandfuture-gateway-ui`,分支 `main`,目前只有 `AGENTS.md`、`CLAUDE.md` 和设计稿目录 `design/`,还没有工程代码)实现 **FairylandFuture Gateway 的管理前端**:一个 React 单页应用,打包成 Docker 镜像发布到 ghcr.io,作为 gateway 的 `admin-web` 容器与网关一起部署。
 
 **有不明确的地方直接问我,不要猜测。** 本文没有写到、又会影响结构或行为的事情,先问再做。
 
@@ -267,7 +267,7 @@ features/sites/
 
 - 左侧导航(可以收起):Overview、Sites、Upstreams、API Keys;管理员多一组:Users、Audit Logs、Plugins(带“Soon”标记)、System Status。
 - 顶栏:面包屑、全局搜索入口、系统健康指示(管理员)、API 文档链接(`/ui/docs`,新标签页)、语言切换、主题切换、用户菜单。
-- 页面标题的格式:`页面名 · Fairyland Gateway`。
+- 页面标题的格式:`页面名 · FairylandFuture Gateway`。
 
 ### 登录
 
@@ -312,7 +312,7 @@ features/sites/
 
 ### 后端
 
-列表、新建、修改、删除。普通用户只读。说明后端容器要加入 `fairyland-gateway-net` 网络才能用容器名登记。
+列表、新建、修改、删除。普通用户只读。说明后端容器要加入 `fairylandfuture-gateway-net` 网络才能用容器名登记。
 
 ### 我的 API Key
 

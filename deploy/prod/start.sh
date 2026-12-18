@@ -42,6 +42,8 @@ if [[ -f .env ]]; then
   current=$(env_value DATA_DIR)
   [[ -z $current || $(clean_path "$current") == "$data_dir" ]] ||
     die "现在的数据在 $current,与参数 $data_dir 不同。要搬迁数据时,先停止网关并移动目录,再修改 .env 里的 DATA_DIR"
+  # 以前的版本默认使用 fairyland-gateway-net 网络。已安装的网关沿用它,已接入的后端容器不用改
+  if docker network inspect fairyland-gateway-net >/dev/null 2>&1; then set_if_empty GATEWAY_NET fairyland-gateway-net; fi
 else
   # 新生成的密码和主密钥与已有的数据库不匹配
   if docker run --rm --user 0 --entrypoint test -v "$data_dir:/data" "$KONG_IMAGE" -e /data/postgres/PG_VERSION; then

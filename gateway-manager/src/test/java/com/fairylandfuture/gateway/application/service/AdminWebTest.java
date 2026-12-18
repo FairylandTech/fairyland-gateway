@@ -50,7 +50,7 @@ class AdminWebTest extends IntegrationTest {
     @Test
     void frontendCannotBeUsedAsUpstream() {
         assertThat(createUpstream("a", "admin-web:8080")).hasStatus(422);
-        assertThat(createUpstream("a", "fairyland-gateway-admin-web:8080")).hasStatus(422);
+        assertThat(createUpstream("a", "fairylandfuture-gateway-admin-web:8080")).hasStatus(422);
     }
 
     @Test

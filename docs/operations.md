@@ -17,11 +17,11 @@
 
 ## 生产环境
 
-服务器上不需要源码,只要把 `deploy/prod` 目录复制过去,例如放到 `/opt/fairyland-gateway`。需要 Linux、Docker(带 Compose 插件)和
+服务器上不需要源码,只要把 `deploy/prod` 目录复制过去,例如放到 `/opt/fairylandfuture-gateway`。需要 Linux、Docker(带 Compose 插件)和
 `openssl`。
 
 ```bash
-cd /opt/fairyland-gateway
+cd /opt/fairylandfuture-gateway
 ./start.sh /srv/gateway          # 使用 latest
 ./start.sh /srv/gateway v0.2.0   # 指定版本
 ```
@@ -35,7 +35,7 @@ cd /opt/fairyland-gateway
 - `backup.sh` 和 `restore.sh` 只支持从源码目录安装的网关,不能用在这里。
 
 已经用 `./deploy/install.sh` 安装的网关改用这种方式时,把项目目录里的 `.env` 复制到 `start.sh` 旁边,数据根目录填写项目的 `data` 目录,例如
-`./start.sh /path/to/fairyland-gateway/data`。
+`./start.sh /path/to/fairylandfuture-gateway/data`。
 
 ## 检查
 
@@ -76,6 +76,7 @@ git pull
 
 ### 升级到 0.2.3
 
+- **容器和网络改名。** 默认的容器名前缀从 `fairyland-gateway` 改为 `fairylandfuture-gateway`,例如 `fairylandfuture-gateway-kong`,升级时所有容器会重建一次,网站短暂中断。已安装的网关继续使用原来的 `fairyland-gateway-net` 网络(`install.sh` 和 `start.sh` 会把它写进 `.env` 的 `GATEWAY_NET`),后端容器不用改。新安装的网关使用 `fairylandfuture-gateway-net`。
 - **manager 不再自带管理页面。** 打开 `http://127.0.0.1:8088/` 会返回 401,管理域名的首页返回 404。管理页面改为[单独部署的管理前端](#单独部署的管理前端),前端可用之前,用 API 或 [Swagger 文档](#管理页面)管理。
 - 管理域名不再转发首页和 `/ui/` 下除 API 文档以外的路径,Kong 的配置有变化,升级后会重新下发一次,网站不中断。没有设置管理域名时,Kong 的配置与以前相同。已有的 `.env` 不用修改。
 - 启用了[单独部署的管理前端](#单独部署的管理前端)时,管理域名除 `/api/`、API 文档和证书验证以外的路径都转给前端,不再只转发首页和 `/ui/`。已经用 `latest` 镜像启用了前端的网关,升级后会再重新下发一次 Kong 配置,网站不中断。
@@ -97,7 +98,7 @@ git pull
 
 - 迁移时所有容器都会停止,网站会短暂中断,数据库越大时间越长。
 - 已安装的网关继续使用原来的 `gateway-net` 网络(写在 `.env` 的 `GATEWAY_NET` 里),后端容器不用改。新安装的网关使用
-  `fairyland-gateway-net`。
+  `fairylandfuture-gateway-net`。
 - 旧的数据库卷会保留。确认一切正常后,可以运行 `docker volume rm gateway_pg-data` 删除。
 
 ### 从 0.1.0 升级
@@ -249,7 +250,7 @@ ssh -L 8089:127.0.0.1:8089 用户@服务器
 - 备份默认保存在本机,应再复制到其他机器。每天凌晨 3 点自动备份可以用 `crontab -e` 添加:
 
   ```text
-  0 3 * * * cd /path/to/fairyland-gateway && ./deploy/backup.sh --keep 7 >> backups/backup.log 2>&1
+  0 3 * * * cd /path/to/fairylandfuture-gateway && ./deploy/backup.sh --keep 7 >> backups/backup.log 2>&1
   ```
 
 迁移到新服务器:
@@ -257,7 +258,7 @@ ssh -L 8089:127.0.0.1:8089 用户@服务器
 1. 旧服务器:运行 `./deploy/backup.sh`。之后不要再修改站点,否则新服务器上没有这些修改。
 2. 把代码、备份文件和旧服务器的 `.env` 复制到新服务器的同一个目录。需要时修改 `.env` 里的端口和网段。
 3. 新服务器:运行 `./deploy/restore.sh backups/gateway-….tar`。不用先运行 `install.sh`。
-4. 让后端在新服务器上可用:后端容器加入 `fairyland-gateway-net`;后端地址有变化时,用 `PUT /api/v1/upstreams/{id}` 修改。
+4. 让后端在新服务器上可用:后端容器加入 `fairylandfuture-gateway-net`;后端地址有变化时,用 `PUT /api/v1/upstreams/{id}` 修改。
 5. 修改 DNS 之前,按 `restore.sh` 最后显示的命令检查每个域名。原有证书可以直接使用,不会重新签发。
 6. 把 DNS 改到新服务器,确认访问正常后再停掉旧服务器。
 
