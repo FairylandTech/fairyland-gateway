@@ -90,7 +90,8 @@ public final class AdminHost {
     }
 
     /**
-     * 单独部署的前端的地址,例如 http://admin-web:8080。为空时管理域名不提供页面。
+     * 单独部署的前端的地址,例如 http://admin-web:8080。管理域名除 /api/ 和 API 文档以外的路径都转给它。
+     * 为空时管理域名不提供页面。
      */
     public Optional<String> getWebUrl() {
         return Optional.ofNullable(webUrl);

@@ -479,6 +479,7 @@ class KongConfigRendererTest {
     }
 
     /**
+     * 前端的页面在根路径下,所以除了 /api/、API 文档和证书验证,其他路径都转给前端。
      * 两个服务都有白名单,并且没有 &id001 这样的引用。
      */
     @Test
@@ -544,8 +545,7 @@ class KongConfigRendererTest {
                     hosts:
                     - admin.example.com
                     paths:
-                    - ~/$
-                    - /ui/
+                    - /
                     protocols:
                     - https
                     https_redirect_status_code: 308

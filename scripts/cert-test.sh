@@ -94,15 +94,20 @@ if ! ./deploy/install.sh > install.log 2>&1; then touch stop; tail -60 install.l
 sleep 15; touch stop; wait "$requests" # Kong 最多 10 秒更新解析
 check "启用期间 API 请求没有发到前端" "to-web=$(grep -c admin-web api.log);" "to-web=0;"
 check "首页转给前端" "$(wait_for 30 "admin-web $ADMIN/" web https "$ADMIN/")" "admin-web $ADMIN/"
-check "/ui/ 转给前端" "$(web https "$ADMIN/ui/assets/a.js?v=1")" "admin-web $ADMIN/ui/assets/a.js?v=1"
+# 前端的页面在根路径下,中文在 /zh-CN/。manager 的 /healthz 不对外,也由前端应答
+for p in /sites /zh-CN/sites/1 '/assets/a.js?v=1' /index.html /other /healthz /ui/other; do
+  check "$p 转给前端" "$(web https "$ADMIN$p")" "admin-web $ADMIN$p"
+done
 check "/api/ 仍由 manager 处理" "$(admin_api https /api/v1/me)" '"name":"admin"'
+check "没有密钥时由 manager 拒绝,不转给前端" "$(web https "$ADMIN/api/v1/me" -o /dev/null -w '%{http_code}')" 401
 check "/ui/docs 仍由 manager 处理" "$(code https /ui/docs)" "302 https://$ADMIN:18443/ui/swagger-ui/index.html"
 check "/ui/api-docs 仍由 manager 处理" "$(web https "$ADMIN/ui/api-docs")" '"openapi":"3'
 check "/ui/api-docs/swagger-config 仍由 manager 处理" "$(web https "$ADMIN/ui/api-docs/swagger-config")" '"url"'
 check "/ui/swagger-ui/ 仍由 manager 处理" "$(web https "$ADMIN/ui/swagger-ui/index.html")" "Swagger UI"
-for p in /healthz /ui /index.html /other; do check "$p 返回 404" "$(web https "$ADMIN$p")" "no Route matched"; done
+# 没有这个 token 时 manager 返回 404。转给前端会是 200,被页面的路由抢先匹配会是 308
+check "证书验证仍由 manager 处理,HTTP 也可以访问" "$(web http "$ADMIN/.well-known/acme-challenge/none" -o /dev/null -w '%{http_code}')" 404
 check "用 HTTP 调用 API 时报错,不跳转" "$(admin_api http /api/v1/me)" HTTP=426
-for p in / /ui/ /ui/docs /ui/api-docs /ui/swagger-ui/index.html; do
+for p in / /sites /zh-CN/sites/1 /ui/docs /ui/api-docs /ui/swagger-ui/index.html; do
   check "用 HTTP 打开 $p 时跳转" "$(code http "$p")" "308 https://$ADMIN$p"
 done
 check "配置一致" "$(api GET /system/status)" '"inSync":true'
@@ -117,11 +122,13 @@ check "前端停止后,API 正常" "$(admin_api https /api/v1/me)" HTTP=200
 check "前端停止后,网站正常" "$(web https "$GOOD")" "Welcome to nginx"
 GATEWAY_ADMIN_ALLOW=203.0.113.1 docker compose up -d --wait manager admin-web >/dev/null 2>&1
 check "白名单限制页面" "$(wait_for 30 '403 ' code https /)" "403 "
+check "白名单限制其他路径的页面" "$(code https /zh-CN/sites)" "403 "
 check "白名单限制 API" "$(admin_api https /api/v1/me)" HTTP=403
 check "白名单限制 API 文档" "$(code https /ui/docs)" "403 "
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' -e 's/^GATEWAY_WEB_URL=.*/GATEWAY_WEB_URL=/' .env > .env.new && mv .env.new .env
 if ! ./deploy/install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
 check "回退后不再转发首页" "$(wait_for 30 'no Route matched' web https "$ADMIN/")" "no Route matched"
+check "回退后不再转发其他页面" "$(web https "$ADMIN/zh-CN/sites")" "no Route matched"
 docker compose rm --stop --force admin-web >/dev/null 2>&1
 check "可以删除前端容器" "containers=$(docker ps -aq --filter "name=$PROJECT-admin-web");" "containers=;"
 

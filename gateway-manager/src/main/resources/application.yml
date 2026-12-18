@@ -31,7 +31,7 @@ mybatis-plus:
     # 等待锁之后必须读到最新的数据,不使用事务内的查询缓存
     local-cache-scope: statement
 
-# API 文档。放在 /ui/ 下,管理域名已经转发这个前缀
+# API 文档。管理域名把 /ui/docs、/ui/api-docs 和 /ui/swagger-ui/ 转给 manager,其他路径在启用前端后转给前端
 springdoc:
   paths-to-match: /api/**
   api-docs:
@@ -61,7 +61,7 @@ gateway:
   admin-domain: ${GATEWAY_ADMIN_DOMAIN:}
   # 允许访问管理域名的 IP 或网段,逗号分隔,为空时不限制
   admin-allow: ${GATEWAY_ADMIN_ALLOW:}
-  # 单独部署的管理前端,格式为 http://主机[:端口]。设置后,管理域名的页面转给它。为空时管理域名只开放 API 和 API 文档
+  # 单独部署的管理前端,格式为 http://主机[:端口]。设置后,管理域名除 /api/ 和 API 文档以外的路径都转给它。为空时管理域名只开放 API 和 API 文档
   web-url: ${GATEWAY_WEB_URL:}
   # 本网关的公网 IP,逗号分隔。设置后,域名解析到这些 IP 时才申请证书。为空时不检查
   public-ips: ${GATEWAY_PUBLIC_IPS:}
