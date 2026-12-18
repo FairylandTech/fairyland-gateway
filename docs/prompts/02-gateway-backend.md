@@ -2,11 +2,11 @@
 
 > **给谁用**:Claude Code、Codex 这类能读写仓库的编码 Agent。
 >
-> **怎么用**:在 `fairyland-gateway` 仓库里打开 Agent,把分隔线以下的内容整段粘贴。**先完成这一份,再执行[提示词三](03-admin-ui-frontend.md)**:前端要用到这里确定的路由和接口。
+> **怎么用**:在 `fairylandfuture-gateway` 仓库里打开 Agent,把分隔线以下的内容整段粘贴。**先完成这一份,再执行[提示词三](03-admin-ui-frontend.md)**:前端要用到这里确定的路由和接口。
 
 ---
 
-管理前端要从 manager 里分出去,做成单独的 React 项目(仓库 `FairylandTech/fairyland-gateway-ui`)。请在本仓库完成它需要的三项配套修改。
+管理前端要从 manager 里分出去,做成单独的 React 项目(仓库 `FairylandTech/fairylandfuture-gateway-ui`)。请在本仓库完成它需要的三项配套修改。
 
 有不明确的地方直接问我,不要猜测。
 

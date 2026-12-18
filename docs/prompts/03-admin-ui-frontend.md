@@ -3,7 +3,7 @@
 > **给谁用**:Claude Code、Codex 这类能读写仓库的编码 Agent。
 >
 > **怎么用**:
-> 1. [提示词二](02-gateway-backend.md)(gateway 仓库的路由和新接口)已经执行完,改动在 gateway 仓库的 `feat/admin-ui-backend` 分支上。执行本提示词时,`../gateway` 要检出包含这些改动的分支。
+> 1. [提示词二](02-gateway-backend.md)(gateway 仓库的路由和新接口)已经执行完,改动在 gateway 仓库的 `feat/admin-ui-backend` 分支上。执行本提示词时,`../fairylandfuture-gateway` 要检出包含这些改动的分支。
 > 2. 把第 11 节里的占位内容填好(设计稿、选定的主题变量,来自[提示词一](01-admin-ui-design.md)的产出)。
 > 3. 在 `fairylandfuture-gateway-ui` 仓库里打开 Agent,并让它能读到同级目录的 gateway 仓库,把分隔线以下的内容整段粘贴。
 
@@ -15,24 +15,24 @@
 
 ## 1. 开始之前
 
-gateway 仓库默认在同级目录 `../gateway`(远程是 `FairylandTech/fairyland-gateway`)。读不到时先问我。**它对你是只读的**,不要修改里面的任何文件。
+gateway 仓库默认在同级目录 `../fairylandfuture-gateway`(远程是 `FairylandTech/fairylandfuture-gateway`)。读不到时先问我。**它对你是只读的**,不要修改里面的任何文件。
 
 先阅读:
 
 | 文件 | 看什么 |
 |---|---|
-| `../gateway/README.md` | 产品功能、架构、安全约定 |
-| `../gateway/docs/api.md` | 全部接口、返回格式、错误码、权限、各种上限。**接口以它为准** |
-| `../gateway/docs/operations.md` | “管理域名”“单独部署的管理前端”两节:前端怎么被接入和访问 |
-| `../gateway/docker-compose.yml` | `admin-web` 服务:端口、网络、镜像名、环境变量 |
-| `../gateway/.github/workflows/manager-image.yml` | 镜像发布的触发条件和标签规则,前端与它保持一致 |
-| `../gateway/gateway-manager/Dockerfile` | Dockerfile 的写法和注释风格 |
-| `../gateway/docs/plugin-design.md` | 插件功能的设计。只用来理解预留页面,不要实现 |
-| `git -C ../gateway show 144f852^:gateway-manager/src/main/resources/static/ui/app.js` | 已删除的旧管理页面。新页面要覆盖它的全部功能,文案和校验可以参考 |
+| `../fairylandfuture-gateway/README.md` | 产品功能、架构、安全约定 |
+| `../fairylandfuture-gateway/docs/api.md` | 全部接口、返回格式、错误码、权限、各种上限。**接口以它为准** |
+| `../fairylandfuture-gateway/docs/operations.md` | “管理域名”“单独部署的管理前端”两节:前端怎么被接入和访问 |
+| `../fairylandfuture-gateway/docker-compose.yml` | `admin-web` 服务:端口、网络、镜像名、环境变量 |
+| `../fairylandfuture-gateway/.github/workflows/manager-image.yml` | 镜像发布的触发条件和标签规则,前端与它保持一致 |
+| `../fairylandfuture-gateway/gateway-manager/Dockerfile` | Dockerfile 的写法和注释风格 |
+| `../fairylandfuture-gateway/docs/plugin-design.md` | 插件功能的设计。只用来理解预留页面,不要实现 |
+| `git -C ../fairylandfuture-gateway show 144f852^:gateway-manager/src/main/resources/static/ui/app.js` | 已删除的旧管理页面。新页面要覆盖它的全部功能,文案和校验可以参考 |
 
 OpenAPI 文档在运行中的 manager 的 `/ui/api-docs`(JSON)。需要它来生成类型时,问我怎么取得,不要凭 `docs/api.md` 手写一份。
 
-`docs/api.md` 的“总览”一节有两个为前端新增的接口:`GET /api/v1/overview`(站点、域名、后端和证书的数量)和 `GET /api/v1/certificates`(跨站点的证书列表)。它们和管理域名的新转发规则都在 gateway 仓库的 `feat/admin-ui-backend` 分支上。`docs/api.md` 里找不到这一节时,说明 `../gateway` 检出的分支不对,**先问我**,不要自己假设接口的路径和返回格式。
+`docs/api.md` 的“总览”一节有两个为前端新增的接口:`GET /api/v1/overview`(站点、域名、后端和证书的数量)和 `GET /api/v1/certificates`(跨站点的证书列表)。它们和管理域名的新转发规则都在 gateway 仓库的 `feat/admin-ui-backend` 分支上。`docs/api.md` 里找不到这一节时,说明 `../fairylandfuture-gateway` 检出的分支不对,**先问我**,不要自己假设接口的路径和返回格式。
 
 **后端没有搜索接口,也没有站点列表的分页和搜索参数。** 站点列表的筛选和全局搜索都在前端完成,见第 10 节。
 
@@ -653,11 +653,11 @@ gateway 的 `docker-compose.yml` 已经定义了 `admin-web` 服务,镜像必须
 - 页面带有安全响应头,`index.html` 不缓存,`/assets/` 下的文件长期缓存;
 - `/api/v1/me` 在 manager 不可用时返回 5xx,而不是页面。
 
-**需要连接真实的网关联调,或者要改动 `../gateway` 的 `.env`、启动或停止它的容器时,先问我。**
+**需要连接真实的网关联调,或者要改动 `../fairylandfuture-gateway` 的 `.env`、启动或停止它的容器时,先问我。**
 
 ## 16. 发布
 
-工作流的写法、Action 的版本、注释风格都与 `../gateway/.github/workflows/manager-image.yml` 保持一致。
+工作流的写法、Action 的版本、注释风格都与 `../fairylandfuture-gateway/.github/workflows/manager-image.yml` 保持一致。
 
 | 触发条件 | 更新的标签 |
 |---|---|
