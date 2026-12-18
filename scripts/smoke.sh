@@ -45,6 +45,7 @@ check "重复的域名被拒绝" "$(api POST /sites "{\"name\":\"dup\",\"domains
 check "配置一致" "$(api GET /system/status)" '"inSync":true'
 check "总览有证书的数量" "$(api GET /overview)" '"certificates":{"active":'
 check "全部站点的证书里有这个域名" "$(api GET "/certificates?q=$DOMAIN")" "\"domain\":\"$DOMAIN\""
+check "搜索能找到这个站点" "$(api GET "/search?q=$DOMAIN")" "\"matchedDomain\":\"$DOMAIN\""
 
 r=$(api POST /users '{"name":"smoke-test","role":"USER"}'); USER_ID=$(id_of "$r")
 check "新建普通用户" "$r" HTTP=201
@@ -52,6 +53,7 @@ USER_KEY=$(api POST "/users/$USER_ID/api-keys" '{"name":"smoke-test"}' | sed -n 
 check "新用户可以登录" "$(API_KEY=$USER_KEY api GET /me)" '"name":"smoke-test"'
 check "看不到他人的站点" "$(API_KEY=$USER_KEY api GET "/sites/$SITE_ID")" HTTP=404
 check "看不到他人的证书" "$(API_KEY=$USER_KEY api GET "/certificates?q=$DOMAIN")" '"data":[]'
+check "搜索不到他人的站点" "$(API_KEY=$USER_KEY api GET "/search?q=$DOMAIN")" '"sites":{"items":[]'
 check "不能执行管理员的操作" "$(API_KEY=$USER_KEY api DELETE "/upstreams/$UPSTREAM_ID")" HTTP=403
 r=$(api DELETE "/users/$USER_ID"); check "删除用户" "$r" HTTP=204; [[ $r == *HTTP=204* ]] && USER_ID=
 check "删除后密钥失效" "$(API_KEY=$USER_KEY api GET /me)" HTTP=401

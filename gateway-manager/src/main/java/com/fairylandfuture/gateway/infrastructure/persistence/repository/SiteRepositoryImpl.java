@@ -2,12 +2,14 @@ package com.fairylandfuture.gateway.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fairylandfuture.gateway.common.enums.IpRuleAction;
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.IpAccess;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.RateLimit;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.RulePath;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteRule;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteSearchHit;
 import com.fairylandfuture.gateway.domain.repository.SiteRepository;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.site.SiteDO;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.site.SiteHostDO;
@@ -113,6 +115,15 @@ class SiteRepositoryImpl implements SiteRepository {
                         ipRules.selectList(Wrappers.<SiteIpRuleDO>lambdaQuery()
                                 .eq(SiteIpRuleDO::getSiteId, id).orderByAsc(SiteIpRuleDO::getPosition)),
                         rules.selectWithUpstream(id)));
+    }
+
+    @Override
+    public List<SiteSearchHit> search(SearchKeyword keyword, Long ownerId, int limit) {
+        String value = keyword.getValue();
+        return sites.search(value, LikePatterns.prefix(value), LikePatterns.contains(value), ownerId, limit).stream()
+                .map(row -> new SiteSearchHit(row.getId(), row.getName(), row.getOwnerName(), row.getExternalRef(),
+                        row.getDomainCount(), row.getMatchedDomain(), row.getMatchedDomainCount()))
+                .toList();
     }
 
     @Override

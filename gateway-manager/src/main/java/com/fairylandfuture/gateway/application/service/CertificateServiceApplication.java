@@ -8,6 +8,7 @@ import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateFilter;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
@@ -22,7 +23,6 @@ import org.springframework.stereotype.Service;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
@@ -36,10 +36,6 @@ import java.util.Optional;
 public class CertificateServiceApplication {
 
     private static final int MAX_PAGE_SIZE = 500;
-    /**
-     * 域名最长 253 个字符。
-     */
-    private static final int MAX_KEYWORD_LENGTH = 253;
 
     private final CertificateRepository certificates;
     private final ChallengeRepository challenges;
@@ -56,15 +52,11 @@ public class CertificateServiceApplication {
      * 只查询,不经过 ConfigPublisher。
      */
     public List<SiteCertificateResult> search(CurrentUser caller, CertificateQuery query) {
-        String keyword = query.getKeyword() == null ? "" : query.getKeyword().strip().toLowerCase(Locale.ROOT);
-        if (keyword.length() > MAX_KEYWORD_LENGTH) {
-            throw DomainException.invalid("搜索的内容最长 " + MAX_KEYWORD_LENGTH + " 个字符");
-        }
         CertificateFilter filter = CertificateFilter.builder()
                 .ownerId(caller.isAdmin() ? null : caller.getUserId())
                 .state(query.getState())
                 .attention(query.isAttention())
-                .keyword(keyword.isEmpty() ? null : keyword)
+                .keyword(SearchKeyword.parseOptional(query.getKeyword()).map(SearchKeyword::getValue).orElse(null))
                 .before(query.getBefore())
                 .limit(Math.clamp(query.getLimit(), 1, MAX_PAGE_SIZE))
                 .build();

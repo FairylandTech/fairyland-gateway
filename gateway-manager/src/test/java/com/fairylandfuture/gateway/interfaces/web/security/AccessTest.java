@@ -90,6 +90,34 @@ class AccessTest extends IntegrationTest {
     }
 
     /**
+     * 普通用户搜不到别人的站点和域名,也没有用户这一类。后端所有人都能查看。
+     */
+    @Test
+    void usersOnlySearchTheirOwnSites() {
+        callAs(alice, HttpMethod.POST, "/api/v1/sites", site("alice.example.com", "/", "web"));
+        callAs(bob, HttpMethod.POST, "/api/v1/sites", site("bob.example.com", "/", "web"));
+        createSite("admin.example.com", "/", "web");
+
+        for (String q : List.of("example", "bob", "admin", "alice", "web")) {
+            assertThat(get(alice, "/search?q=" + q)).as(q).hasStatusOk().bodyText()
+                    .doesNotContain("bob", "admin.example.com", "\"owner\":\"admin\"");
+        }
+        assertThat(get(alice, "/search?q=example")).bodyJson().isLenientlyEqualTo("""
+                {"data":{"sites":{"hasMore":false,"items":[{"owner":"alice","matchedDomain":"alice.example.com"}]},
+                "users":null}}""");
+        assertThat(get(alice, "/search?q=web")).bodyJson().isLenientlyEqualTo(
+                "{\"data\":{\"upstreams\":{\"items\":[{\"name\":\"web\",\"targets\":[\"web:80\"]}]},\"users\":null}}");
+        assertThat(get(alice, "/search?q=bob")).bodyJson().isLenientlyEqualTo(
+                "{\"data\":{\"sites\":{\"items\":[]},\"upstreams\":{\"items\":[]},\"users\":null}}");
+
+        assertThat(get(KEY, "/search?q=bob")).bodyJson().isLenientlyEqualTo("""
+                {"data":{"sites":{"items":[{"owner":"bob","matchedDomain":"bob.example.com"}]},
+                "users":{"items":[{"name":"bob"}]}}}""");
+        assertThat(get(KEY, "/search?q=example")).bodyText()
+                .contains("alice.example.com", "bob.example.com", "admin.example.com");
+    }
+
+    /**
      * 枚举全部接口,以 bob 的身份访问 alice 的站点。
      * 新增接口时这里会失败,提醒确认普通用户能否访问。
      */
@@ -111,6 +139,7 @@ class AccessTest extends IntegrationTest {
                 Map.entry("/me GET", 200),
                 Map.entry("/overview GET", 200),
                 Map.entry("/certificates GET", 200),
+                Map.entry("/search GET", 400), // 没有带 q,说明已经通过了权限检查
                 Map.entry("/sites GET", 200),
                 Map.entry("/sites POST", 422),
                 Map.entry("/sites/{siteId} GET", 404),

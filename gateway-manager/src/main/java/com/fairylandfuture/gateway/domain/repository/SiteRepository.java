@@ -1,7 +1,9 @@
 package com.fairylandfuture.gateway.domain.repository;
 
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.site.SiteDomain;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
+import com.fairylandfuture.gateway.domain.model.site.valueobject.SiteSearchHit;
 
 import java.util.List;
 import java.util.Map;
@@ -15,6 +17,12 @@ public interface SiteRepository {
     List<SiteDomain> findAll();
 
     Optional<SiteDomain> findById(long id);
+
+    /**
+     * 按名称、外部标识和域名搜索,最多返回 limit 个。完全相同的在前,其次是开头相同的,最后是包含的,同一档按名称排序。
+     * ownerId 为 null 时搜索全部站点,否则只搜索该用户的站点。
+     */
+    List<SiteSearchHit> search(SearchKeyword keyword, Long ownerId, int limit);
 
     /**
      * 站点的数量。ownerId 为 null 时统计全部站点,否则只统计该用户的站点。
