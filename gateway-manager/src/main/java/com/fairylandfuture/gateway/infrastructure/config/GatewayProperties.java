@@ -34,7 +34,7 @@ public class GatewayProperties {
     private String adminDomain;
     private List<String> adminAllow;
     /**
-     * 单独部署的管理前端的地址。为空时使用 manager 自带的页面。
+     * 单独部署的管理前端的地址。为空时管理域名不提供页面。
      */
     private String webUrl;
     /**

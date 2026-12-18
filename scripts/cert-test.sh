@@ -77,9 +77,9 @@ check "证书自动签发" "$(wait_for 60 "\"domain\":\"$ADMIN\",\"state\":\"ACT
 check "可以通过 HTTPS 调用 API" "$(wait_for 10 HTTP=200 admin_api https /api/v1/me)" '"name":"admin"'
 check "没有密钥时拒绝访问" "$(web https "$ADMIN/api/v1/me" -o /dev/null -w '%{http_code}')" 401
 check "用 HTTP 调用时报错,不跳转" "$(admin_api http /api/v1/me)" HTTP=426
-check "可以打开管理页面" "$(web https "$ADMIN/")" "网关管理"
-check "可以加载管理页面的脚本" "$(web https "$ADMIN/ui/app.js" -o /dev/null -w '%{http_code}')" 200
-check "只开放 /api/ 和管理页面" "$(admin_api https /healthz)" HTTP=404
+check "可以打开 API 文档" "$(web https "$ADMIN/ui/api-docs")" '"openapi":"3'
+check "没有前端时不转发首页" "$(web https "$ADMIN/")" "no Route matched"
+check "只开放 /api/ 和 API 文档" "$(admin_api https /healthz)" HTTP=404
 check "普通站点不能使用管理域名" "$(api POST /sites "{\"name\":\"x\",\"domains\":[\"$ADMIN\"],\"rules\":[{\"path\":\"/\",\"type\":\"PROXY\",\"upstream\":\"web\"}]}")" HTTP=409
 GATEWAY_ADMIN_ALLOW=203.0.113.1 docker compose up -d --no-deps --wait manager >/dev/null 2>&1
 check "不在白名单里的 IP 被拒绝" "$(wait_for 30 HTTP=403 admin_api https /api/v1/me)" HTTP=403
@@ -121,7 +121,7 @@ check "白名单限制 API" "$(admin_api https /api/v1/me)" HTTP=403
 check "白名单限制 API 文档" "$(code https /ui/docs)" "403 "
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' -e 's/^GATEWAY_WEB_URL=.*/GATEWAY_WEB_URL=/' .env > .env.new && mv .env.new .env
 if ! ./deploy/install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
-check "回退后恢复为 manager 自带的页面" "$(wait_for 30 '网关管理' web https "$ADMIN/")" "网关管理"
+check "回退后不再转发首页" "$(wait_for 30 'no Route matched' web https "$ADMIN/")" "no Route matched"
 docker compose rm --stop --force admin-web >/dev/null 2>&1
 check "可以删除前端容器" "containers=$(docker ps -aq --filter "name=$PROJECT-admin-web");" "containers=;"
 

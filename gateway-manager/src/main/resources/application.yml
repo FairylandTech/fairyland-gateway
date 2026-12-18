@@ -16,12 +16,6 @@ spring:
   threads:
     virtual:
       enabled: true
-  web:
-    resources:
-      cache:
-        cachecontrol:
-          # 管理页面的文件名不带哈希,每次都要确认有没有更新
-          no-cache: true
   jackson:
     mapper:
       # 按字段的声明顺序输出,id 在最前面,便于阅读
@@ -67,7 +61,7 @@ gateway:
   admin-domain: ${GATEWAY_ADMIN_DOMAIN:}
   # 允许访问管理域名的 IP 或网段,逗号分隔,为空时不限制
   admin-allow: ${GATEWAY_ADMIN_ALLOW:}
-  # 单独部署的管理前端,格式为 http://主机[:端口]。设置后,管理域名的页面转给它。为空时使用 manager 自带的页面
+  # 单独部署的管理前端,格式为 http://主机[:端口]。设置后,管理域名的页面转给它。为空时管理域名只开放 API 和 API 文档
   web-url: ${GATEWAY_WEB_URL:}
   # 本网关的公网 IP,逗号分隔。设置后,域名解析到这些 IP 时才申请证书。为空时不检查
   public-ips: ${GATEWAY_PUBLIC_IPS:}

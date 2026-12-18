@@ -27,7 +27,7 @@ import java.util.Optional;
 import java.util.regex.Pattern;
 
 /**
- * 除健康检查、证书机构的域名验证、管理页面和 API 文档外,所有请求都需要 API Key。能访问哪些内容由 AccessInterceptor 决定。
+ * 除健康检查、证书机构的域名验证和 API 文档外,所有请求都需要 API Key。能访问哪些内容由 AccessInterceptor 决定。
  * 默认拒绝:以后新增公开路径时要在 {@link #shouldNotFilter} 里明确列出。
  * 所有修改类请求都在这里统一记入操作日志,包括失败和被拒绝的。
  */
@@ -42,7 +42,7 @@ class ApiKeyFilter extends OncePerRequestFilter {
      * 匹配未解码的原始路径,并且要完整匹配。只比较前缀的话,可以用 ../ 绕到其他接口。
      */
     private static final Pattern PUBLIC = Pattern.compile(
-            "/healthz|/\\.well-known/acme-challenge/[A-Za-z0-9_-]+|/|/index\\.html|/ui/app\\.(?:js|css)"
+            "/healthz|/\\.well-known/acme-challenge/[A-Za-z0-9_-]+"
                     + "|/ui/docs|/ui/api-docs(?:/swagger-config)?|/ui/swagger-ui/[a-z][a-z0-9.-]*");
 
     private final AuthenticationServiceApplication authentication;

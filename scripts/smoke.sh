@@ -73,7 +73,8 @@ check "设置限流" "$(protect '' ',"rateLimit":{"hour":3}')" HTTP=200
 check "超过限流次数后被拒绝" "$(wait_site HTTP=429)" HTTP=429
 check "取消访问控制" "$(protect '' '')" HTTP=200
 check "取消后恢复访问" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"
-check "管理页面可以打开" "$(curl -sS "http://127.0.0.1:${MANAGER_PORT:-8088}/" 2>&1)" "网关管理"
+check "manager 不提供管理页面" "$(curl -sS -o /dev/null -w 'HTTP=%{http_code}' "http://127.0.0.1:${MANAGER_PORT:-8088}/" 2>&1)" HTTP=401
+check "API 文档可以打开" "$(curl -sS "http://127.0.0.1:${MANAGER_PORT:-8088}/ui/api-docs" 2>&1)" '"openapi":"3'
 
 docker compose up -d --force-recreate --no-deps --wait kong >/dev/null 2>&1
 check "重建 Kong 后从 kong.yml 恢复" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"

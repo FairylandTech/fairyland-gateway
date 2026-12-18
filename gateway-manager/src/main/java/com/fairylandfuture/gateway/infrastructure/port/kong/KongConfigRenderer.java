@@ -319,22 +319,21 @@ class KongConfigRenderer {
     }
 
     /**
-     * 只转发 /api/、管理页面和 API 文档,并且只接受 HTTPS。
+     * 只转发 /api/、API 文档和单独部署的前端的页面,并且只接受 HTTPS。manager 不提供页面。
      * /api/ 没有像网站一样跳转:调用方如果误用 HTTP,密钥已经明文发出,应该让它直接报错(426)。
-     * 设置了单独的前端时,只有页面转给它。/api/ 仍然直接转给 manager,操作日志才能记录访客的 IP。
+     * /api/ 不经过前端,直接转给 manager,操作日志才能记录访客的 IP。
      */
     private void addAdminServices(List<Object> services, String domain, AdminHost admin) {
         Map<String, Object> api = adminRoute("admin-api", domain, List.of("/api/"), 426);
-        // ~ 开头的是正则,只匹配首页。打开页面的请求不带密钥,可以跳转
-        Map<String, Object> page = adminRoute("admin-page", domain, List.of("~/$", "/ui/"), 308);
-        if (admin.getWebUrl().isEmpty()) {
-            services.add(adminService("admin-api", MANAGER_URL, ADMIN_TIMEOUT, List.of(api, page), admin.getAllow()));
-            return;
-        }
-        // API 文档由 manager 生成。这些路径比 /ui/ 长,Kong 优先匹配
+        // API 文档由 manager 生成。这些路径比前端的 /ui/ 长,Kong 优先匹配
         Map<String, Object> docs = adminRoute("admin-docs", domain,
                 List.of("/ui/docs", "/ui/api-docs", "/ui/swagger-ui/"), 308);
         services.add(adminService("admin-api", MANAGER_URL, ADMIN_TIMEOUT, List.of(api, docs), admin.getAllow()));
+        if (admin.getWebUrl().isEmpty()) {
+            return;
+        }
+        // ~ 开头的是正则,只匹配首页。打开页面的请求不带密钥,可以跳转
+        Map<String, Object> page = adminRoute("admin-page", domain, List.of("~/$", "/ui/"), 308);
         Map<String, Object> web = adminService("admin-web", admin.getWebUrl().get(), TIMEOUT, List.of(page), admin.getAllow());
         web.put("retries", 1); // 只有一个地址。默认重试 5 次,前端停止时要等很久才返回错误
         services.add(web);

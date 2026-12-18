@@ -366,6 +366,7 @@ class KongConfigRendererTest {
                 .contains("- admin.example.com").doesNotContain("admin-api");
 
         String yaml = render(List.of(), List.of(), List.of(new IssuedCertificate("admin.example.com", "C", "K")), admin);
+        assertThat(yaml).doesNotContain("admin-page", "admin-web");
         assertThat(yaml).contains("""
                 - name: admin-api
                   url: http://manager:8080
@@ -383,12 +384,13 @@ class KongConfigRendererTest {
                     https_redirect_status_code: 426
                     strip_path: false
                     preserve_host: true
-                  - name: admin-page
+                  - name: admin-docs
                     hosts:
                     - admin.example.com
                     paths:
-                    - ~/$
-                    - /ui/
+                    - /ui/docs
+                    - /ui/api-docs
+                    - /ui/swagger-ui/
                     protocols:
                     - https
                     https_redirect_status_code: 308
@@ -412,12 +414,12 @@ class KongConfigRendererTest {
     }
 
     /**
-     * 文本有任何变化,升级后都会重新下发。
+     * 没有单独部署的前端时只开放 API 和 API 文档,manager 不提供页面。
      */
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = {"", " "})
-    void managerServesPagesByDefault(String webUrl) {
+    void withoutFrontendOnlyApiAndDocsAreOpen(String webUrl) {
         assertThat(renderAdmin(admin(webUrl, "203.0.113.0/24", "2001:db8::/32"))).isEqualTo("""
                 _format_version: '3.0'
                 services:
@@ -449,12 +451,13 @@ class KongConfigRendererTest {
                     https_redirect_status_code: 426
                     strip_path: false
                     preserve_host: true
-                  - name: admin-page
+                  - name: admin-docs
                     hosts:
                     - admin.example.com
                     paths:
-                    - ~/$
-                    - /ui/
+                    - /ui/docs
+                    - /ui/api-docs
+                    - /ui/swagger-ui/
                     protocols:
                     - https
                     https_redirect_status_code: 308

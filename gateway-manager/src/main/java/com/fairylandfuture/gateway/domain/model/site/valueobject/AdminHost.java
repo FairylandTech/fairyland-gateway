@@ -12,7 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * 从公网访问管理 API 的域名,由 .env 的 GATEWAY_ADMIN_DOMAIN 指定。页面可以由单独部署的前端提供(GATEWAY_WEB_URL)。
+ * 从公网访问管理 API 的域名,由 .env 的 GATEWAY_ADMIN_DOMAIN 指定。页面由单独部署的前端提供(GATEWAY_WEB_URL),manager 不提供页面。
  * 配置有错时抛出异常、拒绝启动,避免生成 Kong 不接受的配置,影响之后的所有修改。
  */
 public final class AdminHost {
@@ -30,7 +30,7 @@ public final class AdminHost {
     private final String webUrl;
 
     /**
-     * 页面由 manager 自带。
+     * 没有单独部署的前端。
      */
     public AdminHost(String name, List<String> allow) {
         this(name, allow, null);
@@ -90,7 +90,7 @@ public final class AdminHost {
     }
 
     /**
-     * 单独部署的前端的地址,例如 http://admin-web:8080。为空时使用 manager 自带的页面。
+     * 单独部署的前端的地址,例如 http://admin-web:8080。为空时管理域名不提供页面。
      */
     public Optional<String> getWebUrl() {
         return Optional.ofNullable(webUrl);
