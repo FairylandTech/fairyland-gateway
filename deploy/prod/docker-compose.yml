@@ -119,7 +119,7 @@ services:
   # 不要改名为 web:Kong 同时连接后端容器的网络,容易与客户的容器重名
   admin-web:
     profiles: [ web ]
-    image: "${WEB_IMAGE:-ghcr.io/fairylandtech/fairyland-gateway-web}:${WEB_VERSION:-latest}"
+    image: "${WEB_IMAGE:-ghcr.io/fairylandtech/fairylandfuture/fairylandfuture-gateway-ui}:${WEB_VERSION:-latest}"
     container_name: "${CONTAINER_PREFIX:-fairyland-gateway}-admin-web"
     restart: unless-stopped
     ports:

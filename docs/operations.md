@@ -210,7 +210,7 @@ manager 不提供管理页面,只提供 API 和 Swagger 文档。管理页面由
 3. 运行 `./deploy/install.sh`。它会先下载前端的镜像,下载失败时不改动正在运行的网关。
 
 - `GATEWAY_WEB_URL` 只能填写 `http://主机` 或 `http://主机:端口`。格式不正确时 manager 会拒绝启动,原因在 `docker compose logs manager`。已有网站不受影响。
-- 镜像由 `WEB_IMAGE` 和 `WEB_VERSION` 指定,不填时使用默认值。`start.sh` 的版本参数只表示 manager 的版本。
+- 镜像由 `WEB_IMAGE` 和 `WEB_VERSION` 指定,不填时使用 `ghcr.io/fairylandtech/fairylandfuture/fairylandfuture-gateway-ui` 和 `latest`。`start.sh` 的版本参数只表示 manager 的版本。
 - 前端的 IP 是固定的,默认 `172.30.0.11`。修改过 `CONTROL_SUBNET` 时,要在 `WEB_IP` 里填写新网段里的一个 IP,不能在 `CONTROL_IP_RANGE` 里。
 - 前端容器停止时,只有页面打不开,API 和网站不受影响。
 
