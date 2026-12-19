@@ -48,7 +48,13 @@ public class FakeKong {
         config = "";
     }
 
+    /**
+     * 与 Kong 3.9.5 相同:配置里没有任何内容时返回 32 个 0,而不是 MD5。
+     */
     private String hash() {
+        if (config.lines().allMatch(line -> line.startsWith("_format_version:"))) {
+            return "0".repeat(32);
+        }
         return DigestUtils.md5DigestAsHex(config.getBytes(StandardCharsets.UTF_8));
     }
 

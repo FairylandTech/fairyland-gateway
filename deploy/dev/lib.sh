@@ -1,4 +1,4 @@
-# install.sh、backup.sh 和 restore.sh 共用。在项目根目录里引入:. ./deploy/lib.sh
+# install.sh、backup.sh 和 restore.sh 共用。在 deploy/dev 目录里引入:. ./lib.sh
 
 die() { echo "错误:$*" >&2; exit 1; }
 
@@ -25,7 +25,7 @@ old_database_pending() { # 有旧卷,而且还没有复制过。data/postgres �
 
 # 当前代码的表结构版本,写在 schema.sql 的第一行。写入备份,恢复时用来拒绝更新版本的备份
 schema_version() {
-  local version; version=$(sed -n '1s/^-- 表结构版本:\([0-9][0-9]*\)$/\1/p' gateway-manager/src/main/resources/schema.sql)
+  local version; version=$(sed -n '1s/^-- 表结构版本:\([0-9][0-9]*\)$/\1/p' ../../gateway-manager/src/main/resources/schema.sql)
   [[ -n $version ]] || die "schema.sql 的第一行没有表结构版本"
   echo "$version"
 }
@@ -48,6 +48,9 @@ in_sites() { # in_sites <shell 命令>,标准输入会传给命令
 
 # 不能用 grep -q:它找到后立即退出,会让 docker 写入失败,在 pipefail 下被当作“没有运行”
 manager_running() { docker compose ps --status running --services | grep -x manager >/dev/null; }
+
+# 是否启用了单独部署的管理前端(.env 的 COMPOSE_PROFILES)。不用 grep -q,原因同上
+web_enabled() { docker compose config --services | grep -x admin-web >/dev/null; }
 
 wait_manager() { # wait_manager <秒数>
   local url start=$SECONDS

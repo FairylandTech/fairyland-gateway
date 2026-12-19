@@ -34,6 +34,10 @@ public class GatewayProperties {
     private String adminDomain;
     private List<String> adminAllow;
     /**
+     * 单独部署的管理前端的地址。为空时管理域名不提供页面。
+     */
+    private String webUrl;
+    /**
      * 本网关的公网 IP。为空时,申请证书前不检查域名解析。
      */
     private List<String> publicIps;

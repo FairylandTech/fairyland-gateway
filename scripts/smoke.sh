@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # 在服务器上检查“调用 API → Kong 生效”的完整流程。会临时添加并删除 smoke-test.example 站点。
+# 用法:./scripts/smoke.sh [部署目录]
+#   部署目录  有 .env 和 docker-compose.yml 的目录,默认是 deploy/dev。用 start.sh 部署时,填写 start.sh 所在的目录
 set -uo pipefail
-cd "$(dirname "$0")/.." # 项目根目录
-[[ -f .env ]] || { echo "请先运行 ./deploy/install.sh" >&2; exit 1; }
-. ./scripts/lib-test.sh
+ROOT=$(cd "$(dirname "$0")/.." && pwd) # 项目根目录
+DIR=${1:-$ROOT/deploy/dev}
+cd "$DIR" 2>/dev/null || { echo "找不到目录 $DIR" >&2; exit 1; }
+[[ -f .env ]] || { echo "$DIR 里没有 .env,请先运行 ./deploy/dev/install.sh" >&2; exit 1; }
+. "$ROOT/scripts/lib-test.sh"
 
 DOMAIN=smoke-test.example
 BACKEND=gateway-smoke-backend
@@ -31,7 +35,7 @@ cleanup() {
 trap cleanup EXIT
 
 docker rm -f "$BACKEND" >/dev/null 2>&1
-docker run -d --name "$BACKEND" --network "${GATEWAY_NET:-fairyland-gateway-net}" nginx:stable >/dev/null || exit 1
+docker run -d --name "$BACKEND" --network "${GATEWAY_NET:-fairylandfuture-gateway-net}" nginx:stable >/dev/null || exit 1
 
 check "没有密钥时拒绝访问" "$(curl -sS -o /dev/null -w '%{http_code}' "$API/sites")" 401
 check "Kong 可以连接" "$(api GET /system/status)" '"kongReachable":true'
@@ -43,12 +47,17 @@ check "添加反向代理域名" "$r" HTTP=201
 check "域名可以访问" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"
 check "重复的域名被拒绝" "$(api POST /sites "{\"name\":\"dup\",\"domains\":[\"$DOMAIN\"],\"rules\":[{\"path\":\"/\",\"type\":\"PROXY\",\"upstream\":\"smoke-test\"}]}")" HTTP=409
 check "配置一致" "$(api GET /system/status)" '"inSync":true'
+check "总览有证书的数量" "$(api GET /overview)" '"certificates":{"active":'
+check "全部站点的证书里有这个域名" "$(api GET "/certificates?q=$DOMAIN")" "\"domain\":\"$DOMAIN\""
+check "搜索能找到这个站点" "$(api GET "/search?q=$DOMAIN")" "\"matchedDomain\":\"$DOMAIN\""
 
 r=$(api POST /users '{"name":"smoke-test","role":"USER"}'); USER_ID=$(id_of "$r")
 check "新建普通用户" "$r" HTTP=201
 USER_KEY=$(api POST "/users/$USER_ID/api-keys" '{"name":"smoke-test"}' | sed -n 's/.*"key":"\([^"]*\)".*/\1/p')
 check "新用户可以登录" "$(API_KEY=$USER_KEY api GET /me)" '"name":"smoke-test"'
 check "看不到他人的站点" "$(API_KEY=$USER_KEY api GET "/sites/$SITE_ID")" HTTP=404
+check "看不到他人的证书" "$(API_KEY=$USER_KEY api GET "/certificates?q=$DOMAIN")" '"data":[]'
+check "搜索不到他人的站点" "$(API_KEY=$USER_KEY api GET "/search?q=$DOMAIN")" '"sites":{"items":[]'
 check "不能执行管理员的操作" "$(API_KEY=$USER_KEY api DELETE "/upstreams/$UPSTREAM_ID")" HTTP=403
 r=$(api DELETE "/users/$USER_ID"); check "删除用户" "$r" HTTP=204; [[ $r == *HTTP=204* ]] && USER_ID=
 check "删除后密钥失效" "$(API_KEY=$USER_KEY api GET /me)" HTTP=401
@@ -73,7 +82,8 @@ check "设置限流" "$(protect '' ',"rateLimit":{"hour":3}')" HTTP=200
 check "超过限流次数后被拒绝" "$(wait_site HTTP=429)" HTTP=429
 check "取消访问控制" "$(protect '' '')" HTTP=200
 check "取消后恢复访问" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"
-check "管理页面可以打开" "$(curl -sS "http://127.0.0.1:${MANAGER_PORT:-8088}/" 2>&1)" "网关管理"
+check "manager 不提供管理页面" "$(curl -sS -o /dev/null -w 'HTTP=%{http_code}' "http://127.0.0.1:${MANAGER_PORT:-8088}/" 2>&1)" HTTP=401
+check "API 文档可以打开" "$(curl -sS "http://127.0.0.1:${MANAGER_PORT:-8088}/ui/api-docs" 2>&1)" '"openapi":"3'
 
 docker compose up -d --force-recreate --no-deps --wait kong >/dev/null 2>&1
 check "重建 Kong 后从 kong.yml 恢复" "$(wait_site 'Welcome to nginx')" "Welcome to nginx"

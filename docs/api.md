@@ -1,8 +1,8 @@
 # API 使用说明
 
-大部分操作也可以在[管理页面](operations.md#管理页面)里完成。
+管理页面由单独部署的前端提供,见[管理页面](operations.md#管理页面)。
 
-每个接口的参数和返回内容见 Swagger 文档,在管理页面右上角点击“API 文档”打开:
+每个接口的参数和返回内容见 Swagger 文档:
 
 | 地址           | 内容                                                           |
 |----------------|----------------------------------------------------------------|
@@ -37,7 +37,9 @@ POST /api/v1/sites
 }
 ```
 
-后端容器要加入 `fairyland-gateway-net` 网络,才能用容器名登记。也可以填写内网 IP 或域名。
+后端容器要加入 `fairylandfuture-gateway-net` 网络,才能用容器名登记。也可以填写内网 IP 或域名。
+
+请求带 `Accept-Encoding: gzip` 时,超过 2 KB 的响应会压缩,例如带全部域名的站点列表。浏览器会自动处理,curl 要加 `--compressed`。
 
 ## 返回格式
 
@@ -110,7 +112,7 @@ POST /api/v1/sites
 - `/assets/` 下的文件缓存一年,文件名应带哈希(Vite 默认如此);其他文件每次都向服务器确认。
 - `.env`、`.git` 等以点开头的文件不对外提供。
 - 默认保留最近 5 个版本,自动清理更早的,正在使用的版本始终保留。大小和文件数的限制见[上限和默认值](#上限和默认值)。
-- 文件保存在 `data/sites`,由 `deploy/backup.sh` 和数据库一起备份。
+- 文件保存在数据目录的 `sites` 里,由 `deploy/dev/backup.sh` 和数据库一起备份。
 
 ## 增加和移除域名
 
@@ -192,6 +194,88 @@ POST /api/v1/sites/1/certificates/www.example.com/retry
 ```
 
 `POST /api/v1/sites/{id}/certificates/retry` 重试站点全部失败的证书,跳过其中还在等待的域名。
+
+## 总览
+
+`GET /api/v1/overview` 返回站点、域名、后端的数量,以及证书按状态的数量。管理员得到整个网关的,普通用户得到自己站点的:
+
+```json
+{
+  "code": 200,
+  "message": "成功",
+  "data": {
+    "sites": 12,
+    "domains": 1340,
+    "upstreams": 5,
+    "certificates": { "active": 1300, "pending": 30, "failed": 8, "expired": 2, "renewalFailing": 3, "waitingDns": 12 }
+  },
+  "traceId": "4bac66ceb4fc4ad8919d96eb2930409b"
+}
+```
+
+- 每个域名一张证书,`active`、`pending`、`failed`、`expired` 相加等于 `domains`。刚绑定、还没有开始申请的域名算在 `pending` 里。
+- `renewalFailing` 是证书有效、但最近一次续期失败的数量,包含在 `active` 里。`waitingDns` 是域名还没有解析到网关的数量,包含在 `pending` 里。
+- `upstreams` 是全部后端的数量,不区分所有者。
+- 不包含管理域名的证书,它在 `GET /api/v1/system/status` 里。
+
+`GET /api/v1/certificates` 跨站点列出证书,每个域名一条。除了[站点的证书](#证书)里的字段,还有所属站点的 `siteId`、`siteName` 和所有者 `owner`。普通用户只得到自己站点的,同样不包含管理域名的证书。
+
+| 参数             | 作用                                                                                     |
+|------------------|------------------------------------------------------------------------------------------|
+| `state`          | 只返回这种状态的:`PENDING`、`ACTIVE`、`FAILED`、`EXPIRED`                                |
+| `attention=true` | 只返回需要处理的:`FAILED`、`EXPIRED`,或 `lastError` 有值                                |
+| `q`              | 只返回域名里包含这段内容的,不区分大小写,最长 253 个字符。国际化域名按 punycode 匹配      |
+| `limit`          | 返回的条数,默认 100,最多 500                                                           |
+| `before`         | 翻页时填写上一页最后一条的 `id`                                                          |
+
+新绑定的域名在前。参数可以一起使用。没有总数:返回的条数少于 `limit` 时就是最后一页,各种状态的数量可以从总览里得到。
+
+## 搜索
+
+`GET /api/v1/search?q=shop` 按关键字同时搜索站点、后端和用户,结果按类别分组:
+
+```json
+{
+  "code": 200,
+  "message": "成功",
+  "data": {
+    "sites": {
+      "items": [
+        { "id": 12, "name": "Shop", "owner": "alice", "externalRef": "order-42",
+          "domainCount": 1000, "matchedDomain": "www.shop.example.com", "matchedDomainCount": 3 }
+      ],
+      "hasMore": false
+    },
+    "upstreams": {
+      "items": [
+        { "id": 3, "name": "shop-api", "targets": ["shop-backend:8080"], "matchedTarget": "shop-backend:8080" }
+      ],
+      "hasMore": false
+    },
+    "users": {
+      "items": [
+        { "id": 5, "name": "shop-ops", "role": "USER", "enabled": true, "createdAt": "2026-12-01T08:00:00Z" }
+      ],
+      "hasMore": false
+    }
+  },
+  "traceId": "4bac66ceb4fc4ad8919d96eb2930409b"
+}
+```
+
+| 参数    | 作用                                                                              |
+|---------|-----------------------------------------------------------------------------------|
+| `q`     | 关键字,必填。去掉首尾空格后 1 到 253 个字符                                       |
+| `limit` | 每个类别最多返回的数量,默认 5,范围 1 到 20,超出时取最接近的值                   |
+
+- 不区分大小写,按包含匹配。`%` 和 `_` 按字面匹配。国际化域名按 punycode 匹配。
+- **站点**:名称、`externalRef` 或任意一个域名包含关键字即可,一个站点只出现一次。`matchedDomain` 是按绑定顺序第一个包含关键字的域名,`matchedDomainCount` 是包含关键字的域名数量;只有名称或 `externalRef` 匹配时,分别为 `null` 和 `0`。`domainCount` 是站点全部域名的数量。
+- **后端**:名称或任意一个地址(`主机:端口`)包含关键字即可。`matchedTarget` 是第一个包含关键字的地址,只有名称匹配时为 `null`。
+- **用户**:按用户名匹配。只有管理员有这一类,普通用户得到的 `users` 是 `null`。
+- 普通用户只搜索自己的站点,别人站点的名称和域名都不会出现。后端所有用户都能搜索,与后端列表相同。
+- 每个类别里,与关键字完全相同的在前,其次是开头相同的,最后是包含的,同一档按名称排序。
+- `hasMore` 为 `true` 时还有更多结果没有返回,没有总数。需要全部结果时,用各自的列表接口。
+- 没有传 `q` 时返回 `400`。`q` 去掉首尾空格后为空,或超过 253 个字符时,返回 `422` 和 `VALIDATION_FAILED`。
 
 ## 读超时
 
@@ -278,6 +362,8 @@ curl https://api.example.com/api/orders -H "X-API-Key: gsk_…"
 |                          | 管理员(`ADMIN`)             | 普通用户(`USER`) |
 |--------------------------|-----------------------------|------------------|
 | 站点、证书、发布版本、访问密钥 | 全部                  | 只有自己的       |
+| 总览、全部站点的证书     | 整个网关                    | 只有自己的站点   |
+| 搜索                     | 站点、后端和用户            | 自己的站点和后端,不包括用户 |
 | 后端                     | 增、删、改、查              | 只能查看和使用   |
 | API Key                  | 自己的,可以为他人创建、删除 | 自己的           |
 | 用户、操作日志、系统状态 | 可以                        | 不可以           |
@@ -295,7 +381,7 @@ POST /api/v1/users/2/api-keys
 - `expiresAt` 不传时不过期。临时密钥不能创建比自己有效期更长的密钥。
 - 停用用户:`PUT /api/v1/users/2`,内容为 `{ "role": "USER", "enabled": false }`。他的全部密钥立即失效,站点继续运行。
 - 转交站点:管理员修改站点时加上 `"owner": "用户名"`。名下没有站点的用户才能删除。
-- 内置管理员 `admin` 不能停用或降级。更换它的密钥时,修改 `.env` 里的 `GATEWAY_ADMIN_KEY`,再运行 `./deploy/install.sh`。
+- 内置管理员 `admin` 不能停用或降级。更换它的密钥时,修改 `.env` 里的 `GATEWAY_ADMIN_KEY`,再运行一次安装或启动脚本(`./deploy/dev/install.sh` 或 `start.sh`)。
 - 操作日志记录所有修改操作,包括被拒绝的,不记录密钥。升级前已有的站点归 `admin` 所有。
 
 ## 接口列表
@@ -312,6 +398,9 @@ POST /api/v1/users/2/api-keys
 | `POST /api/v1/sites/{id}/certificates/retry`                               | 立即重试站点全部失败的证书                                    |
 | `POST /api/v1/sites/{id}/certificates/{域名}/retry`                        | 立即重试一个域名的证书                                        |
 | `GET` `POST /api/v1/sites/{id}/keys`,`DELETE /api/v1/sites/{id}/keys/{密钥编号}` | 管理站点的访问密钥                                  |
+| `GET /api/v1/overview`                                                     | 站点、域名、后端和证书的数量                                  |
+| `GET /api/v1/certificates?state=&attention=&q=&limit=100&before={id}`      | 全部站点的证书,新绑定的域名在前                              |
+| `GET /api/v1/search?q=&limit=5`                                            | 按关键字搜索站点、后端和用户(用户只有管理员能搜索)            |
 | `GET /api/v1/me`                                                           | 当前用户                                                      |
 | `GET` `POST /api/v1/api-keys`,`DELETE /api/v1/api-keys/{id}`               | 管理自己的密钥                                                |
 | `GET` `POST /api/v1/users`,`GET` `PUT` `DELETE /api/v1/users/{id}`         | 管理用户(管理员)                                              |
@@ -324,7 +413,7 @@ POST /api/v1/users/2/api-keys
 
 | 状态码 | 含义                                           |
 |--------|------------------------------------------------|
-| `400`  | JSON 格式错误或有不认识的字段                  |
+| `400`  | JSON 格式错误、有不认识的字段,或缺少必填的参数 |
 | `401`  | 密钥缺失、错误、已过期,或用户已停用            |
 | `403`  | 需要管理员权限                                 |
 | `404`  | 不存在,或是他人的站点                          |

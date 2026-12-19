@@ -23,8 +23,8 @@ upload() { zip_of "$1" | base64 -d > page.zip && api POST "/sites/$SITE_ID/relea
 echo "启动旧环境……"
 sandbox_create "$OLD"
 sandbox_env "$OLD"
-cd "$OLD" || exit 1
-if ! ./deploy/install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
+cd "$OLD/deploy/dev" || exit 1
+if ! ./install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
 . "$ROOT/scripts/lib-test.sh"
 start_backend || exit 1
 
@@ -40,7 +40,7 @@ certificate=$(cert_info)
 
 echo "备份"
 ( while [[ ! -f stop ]]; do web https "$GOOD" -o /dev/null -w '%{http_code}\n'; done > requests.log 2>&1 ) & requests=$!
-out=$(./deploy/backup.sh 2>&1); backup=$(ls "$PWD"/backups/gateway-*.tar 2>/dev/null | tail -1)
+out=$(./backup.sh 2>&1); backup=$(ls "$PWD"/backups/gateway-*.tar 2>/dev/null | tail -1)
 touch stop; wait "$requests"
 check "生成备份文件" "$out" "备份完成"
 check "备份期间网站访问没有中断" "failed=$(grep -vc '^200$' requests.log);" "failed=0;"
@@ -49,27 +49,27 @@ check "备份后 API 恢复" "$(api GET /system/status)" HTTP=200
 
 cd "$ROOT" || exit 1
 mv "$backup" .migrate-test/backup.tar
-cp "$OLD/.env" .migrate-test/old.env
+cp "$OLD/deploy/dev/.env" .migrate-test/old.env
 echo "删除旧环境,在新目录恢复"
 sandbox_remove "$OLD"
 check "旧环境已停止" "$(web https "$GOOD" -o /dev/null -w '%{http_code}')" 000
 sandbox_create "$NEW"
-cd "$NEW" || exit 1
-check "没有 .env 时拒绝恢复" "$(./deploy/restore.sh ../backup.tar 2>&1)" "没有 .env"
-sed 's/^GATEWAY_MASTER_KEY=.*/GATEWAY_MASTER_KEY=0000000000000000000000000000000000000000000000000000000000000000/' ../old.env > .env
-check "主密钥不匹配时拒绝恢复" "$(./deploy/restore.sh ../backup.tar 2>&1)" "与备份不匹配"
-cp ../old.env .env
-head -c 20000 ../backup.tar > ../broken.tar
-check "备份文件损坏时拒绝恢复" "$(./deploy/restore.sh ../broken.tar 2>&1)" "错误:备份文件"
-out=$(./deploy/restore.sh ../backup.tar 2>&1); check "恢复" "$out" "恢复完成"
+cd "$NEW/deploy/dev" || exit 1
+check "没有 .env 时拒绝恢复" "$(./restore.sh "$ROOT"/.migrate-test/backup.tar 2>&1)" "没有 .env"
+sed 's/^GATEWAY_MASTER_KEY=.*/GATEWAY_MASTER_KEY=0000000000000000000000000000000000000000000000000000000000000000/' "$ROOT"/.migrate-test/old.env > .env
+check "主密钥不匹配时拒绝恢复" "$(./restore.sh "$ROOT"/.migrate-test/backup.tar 2>&1)" "与备份不匹配"
+cp "$ROOT"/.migrate-test/old.env .env
+head -c 20000 "$ROOT"/.migrate-test/backup.tar > "$ROOT"/.migrate-test/broken.tar
+check "备份文件损坏时拒绝恢复" "$(./restore.sh "$ROOT"/.migrate-test/broken.tar 2>&1)" "错误:备份文件"
+out=$(./restore.sh "$ROOT"/.migrate-test/backup.tar 2>&1); check "恢复" "$out" "恢复完成"
 start_backend
 
 check "静态网页恢复,仍是版本 1" "$(wait_for 20 'page release-1' web https "$GOOD")" "page release-1"
 check "证书没有重新签发" "$(cert_info)" "$certificate"
 check "反向代理恢复" "$(wait_for 60 '<center>nginx/' web https "$GOOD/proxy/x")" "<center>nginx/"
 check "可以切换到版本 2" "$(api POST "/sites/$SITE_ID/releases/2/activate" >/dev/null; web https "$GOOD")" "page release-2"
-check "已有数据时不会直接覆盖" "$(./deploy/restore.sh ../backup.tar 2>&1)" "加上 --replace"
-check "--replace 先备份再替换" "$(./deploy/restore.sh ../backup.tar --replace 2>&1; ls backups)" "gateway-"
+check "已有数据时不会直接覆盖" "$(./restore.sh "$ROOT"/.migrate-test/backup.tar 2>&1)" "加上 --replace"
+check "--replace 先备份再替换" "$(./restore.sh "$ROOT"/.migrate-test/backup.tar --replace 2>&1; ls backups)" "gateway-"
 check "替换后回到备份时的版本" "$(wait_for 20 'page release-1' web https "$GOOD")" "page release-1"
 
 if (( FAILED )); then echo "有失败项"; echo "最近一次恢复的输出:"; echo "$out"; exit 1; fi

@@ -1,10 +1,13 @@
 package com.fairylandfuture.gateway.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.upstream.UpstreamDomain;
 import com.fairylandfuture.gateway.domain.model.upstream.valueobject.Target;
+import com.fairylandfuture.gateway.domain.model.upstream.valueobject.UpstreamSearchHit;
 import com.fairylandfuture.gateway.domain.repository.UpstreamRepository;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.upstream.UpstreamDO;
+import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.upstream.UpstreamSearchDO;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.upstream.UpstreamTargetDO;
 import com.fairylandfuture.gateway.infrastructure.persistence.mapper.UpstreamMapper;
 import com.fairylandfuture.gateway.infrastructure.persistence.mapper.UpstreamTargetMapper;
@@ -42,6 +45,34 @@ class UpstreamRepositoryImpl implements UpstreamRepository {
                 .collect(groupingBy(UpstreamTargetDO::getUpstreamId));
         return upstreams.selectList(Wrappers.<UpstreamDO>lambdaQuery().orderByAsc(UpstreamDO::getId)).stream()
                 .map(row -> toDomain(row, targetsById.getOrDefault(row.getId(), List.of()))).toList();
+    }
+
+    /**
+     * 先找出匹配的后端,再读取它们的地址。
+     */
+    @Override
+    public List<UpstreamSearchHit> search(SearchKeyword keyword, int limit) {
+        String value = keyword.getValue();
+        List<UpstreamSearchDO> rows =
+                upstreams.search(value, LikePatterns.prefix(value), LikePatterns.contains(value), limit);
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, List<UpstreamTargetDO>> targetsById = targets.selectList(Wrappers.<UpstreamTargetDO>lambdaQuery()
+                        .in(UpstreamTargetDO::getUpstreamId, rows.stream().map(UpstreamSearchDO::getId).toList())
+                        .orderByAsc(UpstreamTargetDO::getUpstreamId, UpstreamTargetDO::getPosition)).stream()
+                .collect(groupingBy(UpstreamTargetDO::getUpstreamId));
+        return rows.stream()
+                .map(row -> new UpstreamSearchHit(row.getId(), row.getName(),
+                        targetsById.getOrDefault(row.getId(), List.of()).stream()
+                                .map(target -> new Target(target.getHost(), target.getPort())).toList(),
+                        row.getMatchedTarget()))
+                .toList();
+    }
+
+    @Override
+    public long count() {
+        return upstreams.selectCount(null);
     }
 
     @Override

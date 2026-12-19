@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # 从备份恢复,也用于迁移到新服务器。
-# 用法:./deploy/restore.sh <备份文件> [--replace]
+# 用法:./deploy/dev/restore.sh <备份文件> [--replace]
 #   --replace  当前网关已有数据时必须加上。会先自动备份现有数据,再用备份的内容替换
 set -euo pipefail
-cd "$(dirname "$0")/.." # 项目根目录
-. ./deploy/lib.sh
+cd "$(dirname "$0")" # deploy/dev
+. ./lib.sh
 
-[[ $# -ge 1 && $# -le 2 && ${2:---replace} == --replace ]] || die "用法:./deploy/restore.sh <备份文件> [--replace]"
+[[ $# -ge 1 && $# -le 2 && ${2:---replace} == --replace ]] || die "用法:./deploy/dev/restore.sh <备份文件> [--replace]"
 file=$1 replace=${2:-}
 [[ $file == /* ]] || file=$OLDPWD/$file # 相对于运行脚本时所在的目录
 require openssl tar curl
@@ -15,7 +15,7 @@ require openssl tar curl
 
 # ---------- 检查备份,此时还没有改动任何数据 ----------
 umask 077
-mkdir -p backups # 放在项目目录里:备份可能很大,/tmp 不一定放得下
+mkdir -p backups # 放在本目录里:备份可能很大,/tmp 不一定放得下
 work=$(mktemp -d backups/.restore-XXXXXX)
 stopped= preparing=
 finish() {
@@ -39,7 +39,7 @@ supported=$(schema_version)
 (( $(manifest schema_version) <= supported )) || die "备份来自更新版本的网关,请先更新本机的代码"
 echo "备份时间:$(manifest created_at),$(manifest sites) 个站点"
 
-if old_database_pending; then die "这是旧版本安装的网关,请先运行 ./deploy/install.sh 完成升级,再恢复备份"; fi
+if old_database_pending; then die "这是旧版本安装的网关,请先运行 ./deploy/dev/install.sh 完成升级,再恢复备份"; fi
 mkdir -p data/sites data/postgres
 docker compose up -d --wait postgres >/dev/null 2>&1 || die "Postgres 启动失败,请检查 docker compose logs postgres"
 rows() { # rows <表名>,表不存在时输出 0
@@ -53,7 +53,7 @@ existing=$(( $(rows sites) + $(rows upstreams) + $(rows api_keys) ))
 if (( existing > 0 )); then
   [[ $replace == --replace ]] || die "当前网关已有站点、后端或用户密钥。确定要替换时加上 --replace,会先自动备份"
   echo "先备份现有数据……"
-  ./deploy/backup.sh
+  ./backup.sh
 fi
 if (( existing == 0 )) && [[ -n $(in_sites "find . -mindepth 1 -maxdepth 1 -name '[0-9]*'" </dev/null) ]]; then
   die "数据库里没有站点,但 data/sites 里有文件,无法自动备份。请先把 data/sites 移到别处"
@@ -88,7 +88,7 @@ docker compose exec -T postgres psql -U gateway -d postgres -v ON_ERROR_STOP=1 -
 
 echo "启动网关……"
 stopped=
-./deploy/install.sh > "$work/install.log" 2>&1 || { tail -60 "$work/install.log" >&2; die "数据已恢复,但网关启动失败"; }
+./install.sh > "$work/install.log" 2>&1 || { tail -60 "$work/install.log" >&2; die "数据已恢复,但网关启动失败"; }
 
 port=$(env_value MANAGER_PORT)
 in_sync() {

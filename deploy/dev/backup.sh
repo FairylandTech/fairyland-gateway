@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# 备份数据库和静态文件到 backups/。备份期间暂停 manager,网站访问不受影响。
-# 用法:./deploy/backup.sh [--keep 数量]    --keep 表示只保留最近几份,更早的会删除
+# 备份数据库和静态文件到 deploy/dev/backups/。备份期间暂停 manager,网站访问不受影响。
+# 用法:./deploy/dev/backup.sh [--keep 数量]    --keep 表示只保留最近几份,更早的会删除
 #
 # 备份里的证书私钥是加密的。解密用的主密钥在 .env 里,不包含在备份中,要另外保存。
 set -euo pipefail
-cd "$(dirname "$0")/.." # 项目根目录
-. ./deploy/lib.sh
+cd "$(dirname "$0")" # deploy/dev
+. ./lib.sh
 
 keep=
 if [[ $# -gt 0 ]]; then
-  [[ $# -eq 2 && $1 == --keep && $2 =~ ^[1-9][0-9]*$ ]] || die "用法:./deploy/backup.sh [--keep 数量]"
+  [[ $# -eq 2 && $1 == --keep && $2 =~ ^[1-9][0-9]*$ ]] || die "用法:./deploy/dev/backup.sh [--keep 数量]"
   keep=$2
 fi
 require openssl tar curl
-[[ -f .env ]] || die "没有 .env,请先运行 ./deploy/install.sh"
+[[ -f .env ]] || die "没有 .env,请先运行 ./deploy/dev/install.sh"
 schema=$(schema_version)
 sql gateway "select 1" >/dev/null || die "无法读取数据库,请确认网关正在运行"
 
@@ -54,7 +54,7 @@ tar -C "$work" -cf "$target.partial" manifest database.dump sites.tar.gz
 mv "$target.partial" "$target"
 wait_manager 90 || die "备份已完成($target),但 manager 没有恢复运行,请检查 docker compose logs manager"
 
-echo "备份完成:$target($(du -h "$target" | cut -f1),$sites 个站点)"
+echo "备份完成:deploy/dev/$target($(du -h "$target" | cut -f1),$sites 个站点)"
 echo "恢复时还需要 .env 里的 GATEWAY_MASTER_KEY。请把 .env 另外保存,不要和备份放在一起。"
 
 if [[ -n $keep ]]; then

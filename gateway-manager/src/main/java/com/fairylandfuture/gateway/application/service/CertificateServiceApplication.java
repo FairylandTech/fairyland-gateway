@@ -1,9 +1,14 @@
 package com.fairylandfuture.gateway.application.service;
 
+import com.fairylandfuture.gateway.application.contract.command.CertificateQuery;
 import com.fairylandfuture.gateway.application.contract.result.CertificateResult;
+import com.fairylandfuture.gateway.application.contract.result.SiteCertificateResult;
+import com.fairylandfuture.gateway.application.contract.shared.CurrentUser;
 import com.fairylandfuture.gateway.common.enums.ErrorCode;
 import com.fairylandfuture.gateway.common.exception.DomainException;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateFilter;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.AdminHost;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 import com.fairylandfuture.gateway.domain.repository.CertificateRepository;
@@ -30,6 +35,8 @@ import java.util.Optional;
 @RequiredArgsConstructor
 public class CertificateServiceApplication {
 
+    private static final int MAX_PAGE_SIZE = 500;
+
     private final CertificateRepository certificates;
     private final ChallengeRepository challenges;
     private final AdminHost adminDomain;
@@ -38,6 +45,22 @@ public class CertificateServiceApplication {
 
     public List<CertificateResult> list(long siteId) {
         return findStatuses(siteId).stream().map(CertificateResult::of).toList();
+    }
+
+    /**
+     * 跨站点的证书,新绑定的域名在前。管理员看到全部站点的,普通用户只看到自己站点的。
+     * 只查询,不经过 ConfigPublisher。
+     */
+    public List<SiteCertificateResult> search(CurrentUser caller, CertificateQuery query) {
+        CertificateFilter filter = CertificateFilter.builder()
+                .ownerId(caller.isAdmin() ? null : caller.getUserId())
+                .state(query.getState())
+                .attention(query.isAttention())
+                .keyword(SearchKeyword.parseOptional(query.getKeyword()).map(SearchKeyword::getValue).orElse(null))
+                .before(query.getBefore())
+                .limit(Math.clamp(query.getLimit(), 1, MAX_PAGE_SIZE))
+                .build();
+        return certificates.findStatuses(filter).stream().map(SiteCertificateResult::of).toList();
     }
 
     /**

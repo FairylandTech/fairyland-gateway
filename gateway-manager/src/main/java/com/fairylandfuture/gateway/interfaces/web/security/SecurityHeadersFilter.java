@@ -12,7 +12,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 import java.io.IOException;
 
 /**
- * 管理页面把 API Key 保存在浏览器里,所以只允许运行自己的脚本,也不允许被其他网站嵌入。
+ * API 文档的页面(Swagger UI)可以填写 API Key,所以只允许运行自己的脚本,也不允许被其他网站嵌入。
  */
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE + 1)

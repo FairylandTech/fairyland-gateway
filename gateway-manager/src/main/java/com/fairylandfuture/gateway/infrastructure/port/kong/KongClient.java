@@ -47,7 +47,7 @@ class KongClient {
     }
 
     /**
-     * Kong 当前配置的 MD5,与提交的文本一致。
+     * Kong 当前配置的 MD5,与提交的文本一致。配置为空时是 32 个 0。
      */
     String currentHash() {
         try {

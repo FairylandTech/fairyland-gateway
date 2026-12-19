@@ -7,7 +7,15 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
 import org.apache.ibatis.annotations.Update;
 
+import java.util.List;
+
 public interface SiteHostMapper extends BaseMapper<SiteHostDO> {
+
+    @Select("""
+            select d.* from site_domains d join sites s on s.id = d.site_id
+            where s.owner_id = #{ownerId}
+            order by d.site_id, d.position""")
+    List<SiteHostDO> selectByOwner(long ownerId);
 
     /**
      * 按数组的顺序保存,从 first 开始编号。域名已存在时只更新顺序。调用前要确认它们没有被其他站点使用。

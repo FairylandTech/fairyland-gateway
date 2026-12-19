@@ -27,7 +27,7 @@ class DomainConfiguration {
 
     @Bean
     AdminHost adminDomain() {
-        return new AdminHost(properties.getAdminDomain(), properties.getAdminAllow());
+        return new AdminHost(properties.getAdminDomain(), properties.getAdminAllow(), properties.getWebUrl());
     }
 
     @Bean

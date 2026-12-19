@@ -1,23 +1,26 @@
 # cert-test.sh 和 migrate-test.sh 共用:在单独的目录里另起一套网关,使用自己的端口、网段和数据。
-# 证书机构是 Let's Encrypt 官方的测试程序 Pebble。在项目根目录里引入。
+# 用 deploy/dev 部署,manager 用当前代码构建。证书机构是 Let's Encrypt 官方的测试程序 Pebble。在项目根目录里引入。
 
 PROJECT=gateway-cert-test
 BACKEND=$PROJECT-backend
 GOOD=cert-test.example # Pebble 会把它和下面的管理域名解析到 Kong
 ADMIN=admin.cert-test.example
 
-sandbox_create() { # sandbox_create <目录>,复制运行所需的文件
-  mkdir -p "$1/gateway-common" "$1/gateway-manager"
-  cp docker-compose.yml pom.xml .dockerignore .env.example \
-    scripts/cert-test/docker-compose.pebble.yml scripts/cert-test/pebble.json "$1/"
-  cp -R deploy "$1/"
+sandbox_create() { # sandbox_create <目录>,复制运行所需的文件。部署目录是 <目录>/deploy/dev
+  mkdir -p "$1/gateway-common" "$1/gateway-manager" "$1/deploy/dev"
+  cp pom.xml .dockerignore "$1/"
+  # 不复制本机安装的 .env、data 和 backups
+  cp deploy/dev/*.sh deploy/dev/*.sql deploy/dev/docker-compose.yml deploy/dev/.env.example "$1/deploy/dev/"
+  cp -R deploy/dev/nginx "$1/deploy/dev/"
+  cp scripts/cert-test/docker-compose.pebble.yml scripts/cert-test/pebble.json scripts/cert-test/admin-web.conf \
+    "$1/deploy/dev/"
   cp -R gateway-common/pom.xml gateway-common/src "$1/gateway-common/"
   cp -R gateway-manager/pom.xml gateway-manager/lombok.config gateway-manager/Dockerfile gateway-manager/src \
     "$1/gateway-manager/"
 }
 
 sandbox_env() { # sandbox_env <目录>,其余设置由 install.sh 生成
-  cat > "$1/.env" <<ENV
+  cat > "$1/deploy/dev/.env" <<ENV
 COMPOSE_PROJECT_NAME=$PROJECT
 COMPOSE_FILE=docker-compose.yml:docker-compose.pebble.yml
 CONTAINER_PREFIX=$PROJECT
@@ -27,9 +30,11 @@ DB_NET=$PROJECT-database-net
 HTTP_PORT=18080
 HTTPS_PORT=18443
 MANAGER_PORT=18088
+WEB_PORT=18089
 CONTROL_SUBNET=172.30.1.0/24
 CONTROL_IP_RANGE=172.30.1.128/25
 KONG_ADMIN_IP=172.30.1.10
+WEB_IP=172.30.1.11
 ACME_TERMS_AGREED=true
 GATEWAY_ADMIN_DOMAIN=$ADMIN
 GATEWAY_ADMIN_ALLOW=0.0.0.0/0,::/0
@@ -40,9 +45,9 @@ ENV
 sandbox_remove() { # sandbox_remove <目录>,停止容器并删除目录
   docker rm -f "$BACKEND" >/dev/null 2>&1
   [[ -d $1 ]] || return 0
-  [[ -f $1/.env ]] && (cd "$1" && docker compose down -v >/dev/null 2>&1)
+  [[ -f $1/deploy/dev/.env ]] && (cd "$1/deploy/dev" && docker compose down -v >/dev/null 2>&1)
   # data 属于 Kong 的用户,要在容器里删除
-  docker run --rm --user 0 --entrypoint rm -v "$PWD/$1:/work" kong:3.9.5 -rf /work/data >/dev/null 2>&1
+  docker run --rm --user 0 --entrypoint rm -v "$PWD/$1:/work" kong:3.9.5 -rf /work/deploy/dev/data >/dev/null 2>&1
   rm -rf "$1"
 }
 

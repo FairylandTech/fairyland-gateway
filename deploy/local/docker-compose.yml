@@ -1,0 +1,76 @@
+# 本机开发:只启动 Kong、静态文件服务和 Postgres,manager 在 IDE 里运行。用 ./start.sh 启动。
+# 端口都只监听 127.0.0.1,密码是固定的,不要用在服务器上。服务器用 deploy/dev 或 deploy/prod
+name: gateway-local
+
+services:
+  kong:
+    # 开源版,不要换成 kong/kong-gateway。与 deploy/dev 和 deploy/prod 的版本保持一致
+    image: kong:3.9.5
+    container_name: "${CONTAINER_PREFIX:-fairylandfuture-gateway-local}-kong"
+    restart: unless-stopped
+    # 用 root 启动才能读取 kong.yml:manager 写入时只允许本机运行它的用户读写
+    user: "0"
+    ports:
+      - "127.0.0.1:${HTTP_PORT:-8000}:8000"
+      - "127.0.0.1:${HTTPS_PORT:-8443}:8443"
+      # 管理接口,manager 通过它下发配置
+      - "127.0.0.1:${KONG_ADMIN_PORT:-8001}:8001"
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /gateway/kong/kong.yml
+      KONG_PROXY_LISTEN: 0.0.0.0:8000 reuseport, 0.0.0.0:8443 ssl http2 reuseport
+      KONG_PORT_MAPS: "${HTTP_PORT:-8000}:8000,${HTTPS_PORT:-8443}:8443"
+      KONG_ADMIN_LISTEN: 0.0.0.0:8001
+      KONG_ADMIN_GUI_LISTEN: "off"
+      KONG_NGINX_ADMIN_CLIENT_MAX_BODY_SIZE: "64m"
+      KONG_NGINX_ADMIN_CLIENT_BODY_BUFFER_SIZE: "64m"
+      KONG_DNS_VALID_TTL: "10"
+      KONG_HEADERS: "off"
+      KONG_ANONYMOUS_REPORTS: "off"
+      KONG_NGINX_WORKER_PROCESSES: "1"
+    extra_hosts:
+      # Kong 把证书验证和管理域名的请求转给 http://manager:8080,这里指向本机运行的 manager
+      - "manager:host-gateway"
+      # 后端也可以登记为 host.docker.internal:端口,转发到本机运行的服务
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # 挂载目录,不能只挂载 kong.yml。manager 写入同一个目录
+      - ./data/kong:/gateway/kong:ro
+    networks: [ gateway-net ]
+
+  static:
+    image: nginx:stable
+    container_name: "${CONTAINER_PREFIX:-fairylandfuture-gateway-local}-nginx"
+    restart: unless-stopped
+    volumes:
+      - ./nginx:/etc/nginx/conf.d:ro
+      - ./data/sites:/gateway/sites:ro
+    networks: [ gateway-net ]
+
+  postgres:
+    image: postgres:17
+    container_name: "${CONTAINER_PREFIX:-fairylandfuture-gateway-local}-postgres"
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DB_PORT:-5432}:5432"
+    environment:
+      POSTGRES_DB: gateway
+      POSTGRES_USER: gateway
+      POSTGRES_PASSWORD: gateway
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: [ "CMD", "pg_isready", "-U", "gateway", "-d", "gateway" ]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks: [ gateway-net ]
+
+volumes:
+  # 清空数据库:docker compose down -v
+  postgres-data:
+
+networks:
+  # 后端容器加入这个网络后,可以用容器名登记为后端
+  gateway-net:
+    name: "${GATEWAY_NET:-fairylandfuture-gateway-local-net}"

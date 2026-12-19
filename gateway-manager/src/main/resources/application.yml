@@ -16,12 +16,6 @@ spring:
   threads:
     virtual:
       enabled: true
-  web:
-    resources:
-      cache:
-        cachecontrol:
-          # 管理页面的文件名不带哈希,每次都要确认有没有更新
-          no-cache: true
   jackson:
     mapper:
       # 按字段的声明顺序输出,id 在最前面,便于阅读
@@ -37,7 +31,7 @@ mybatis-plus:
     # 等待锁之后必须读到最新的数据,不使用事务内的查询缓存
     local-cache-scope: statement
 
-# API 文档。放在 /ui/ 下,管理域名已经转发这个前缀
+# API 文档。管理域名把 /ui/docs、/ui/api-docs 和 /ui/swagger-ui/ 转给 manager,其他路径在启用前端后转给前端
 springdoc:
   paths-to-match: /api/**
   api-docs:
@@ -60,6 +54,10 @@ logging:
 server:
   port: 8080
   shutdown: graceful
+  # 请求带 Accept-Encoding: gzip 时,压缩 2 KB 以上的 JSON 和 API 文档。站点列表带全部域名,压缩后小很多。
+  # 密钥在请求头里传递,不使用 cookie,别的网站不能替用户发出带密钥的请求,所以不受 BREACH 影响
+  compression:
+    enabled: true
 
 gateway:
   admin-key: ${GATEWAY_ADMIN_KEY:}
@@ -67,6 +65,8 @@ gateway:
   admin-domain: ${GATEWAY_ADMIN_DOMAIN:}
   # 允许访问管理域名的 IP 或网段,逗号分隔,为空时不限制
   admin-allow: ${GATEWAY_ADMIN_ALLOW:}
+  # 单独部署的管理前端,格式为 http://主机[:端口]。设置后,管理域名除 /api/ 和 API 文档以外的路径都转给它。为空时管理域名只开放 API 和 API 文档
+  web-url: ${GATEWAY_WEB_URL:}
   # 本网关的公网 IP,逗号分隔。设置后,域名解析到这些 IP 时才申请证书。为空时不检查
   public-ips: ${GATEWAY_PUBLIC_IPS:}
   # 单个站点最多绑定的域名数
@@ -84,9 +84,10 @@ gateway:
     keep: ${RELEASE_KEEP:5}
   # 不允许登记为后端的地址:网关自己的服务名、容器名和内部网段
   reserved-hosts: >-
-    kong,manager,static,postgres,
-    ${CONTAINER_PREFIX:fairyland-gateway}-kong,${CONTAINER_PREFIX:fairyland-gateway}-manager,
-    ${CONTAINER_PREFIX:fairyland-gateway}-nginx,${CONTAINER_PREFIX:fairyland-gateway}-postgres
+    kong,manager,static,postgres,admin-web,
+    ${CONTAINER_PREFIX:fairylandfuture-gateway}-kong,${CONTAINER_PREFIX:fairylandfuture-gateway}-manager,
+    ${CONTAINER_PREFIX:fairylandfuture-gateway}-nginx,${CONTAINER_PREFIX:fairylandfuture-gateway}-postgres,
+    ${CONTAINER_PREFIX:fairylandfuture-gateway}-admin-web
   control-subnet: ${CONTROL_SUBNET:172.30.0.0/24}
   reconcile-initial-delay: 5s
   reconcile-interval: 1m

@@ -26,6 +26,11 @@ import java.util.stream.Collectors;
 @Component
 class KongConfigRenderer {
 
+    /**
+     * 没有任何后端、站点和证书时生成的配置。
+     */
+    static final String EMPTY = "_format_version: '3.0'\n";
+
     private static final int CONNECT_TIMEOUT = 5_000;
     private static final int TIMEOUT = 60_000;
     private static final int WEBSOCKET_TIMEOUT = 3_600_000;
@@ -84,7 +89,7 @@ class KongConfigRenderer {
         }
         // 没有证书时不开放,否则密钥会以明文传输
         if (admin != null && secured.contains(admin)) {
-            services.add(adminApi(admin, adminDomain.getAllow()));
+            addAdminServices(services, admin, adminDomain);
         }
         for (SiteDomain site : sites) {
             if (site.getDomains().isEmpty()) {
@@ -153,7 +158,7 @@ class KongConfigRenderer {
     }
 
     /**
-     * 把 /docs 跳转到 /docs/。由 deploy/nginx/default.conf 生成跳转的响应。
+     * 把 /docs 跳转到 /docs/。由 deploy 下各目录的 nginx/default.conf 生成跳转的响应。
      */
     private Map<String, Object> slashRedirect(String name, SiteDomain site, SiteRule rule, Set<String> secured) {
         Map<String, Object> map = new LinkedHashMap<>();
@@ -179,7 +184,7 @@ class KongConfigRenderer {
                 map.put("host", upstreamName(rule.getUpstreamId()));
                 map.put("protocol", "http");
             }
-            // Kong 把访客的路径接在这个地址后面,deploy/nginx/default.conf 按其中的站点编号找文件
+            // Kong 把访客的路径接在这个地址后面,deploy 下各目录的 nginx/default.conf 按其中的站点编号找文件
             case STATIC -> map.put("url",
                     "http://static:8080/" + (rule.isSpaFallback() ? "spa" : "plain") + "/" + site.getId() + "/");
         }
@@ -314,22 +319,40 @@ class KongConfigRenderer {
     }
 
     /**
-     * 只转发 /api/、管理页面和 API 文档,并且只接受 HTTPS。
+     * 管理域名只接受 HTTPS。/api/ 和 API 文档转给 manager。manager 不提供页面:
+     * 有单独部署的前端时,其他路径都转给它;没有时只开放 /api/ 和 API 文档。
      * /api/ 没有像网站一样跳转:调用方如果误用 HTTP,密钥已经明文发出,应该让它直接报错(426)。
+     * /api/ 不经过前端,直接转给 manager,操作日志才能记录访客的 IP。
      */
-    private Map<String, Object> adminApi(String domain, List<String> allow) {
+    private void addAdminServices(List<Object> services, String domain, AdminHost admin) {
+        Map<String, Object> api = adminRoute("admin-api", domain, List.of("/api/"), 426);
+        // API 文档由 manager 生成
+        Map<String, Object> docs = adminRoute("admin-docs", domain,
+                List.of("/ui/docs", "/ui/api-docs", "/ui/swagger-ui/"), 308);
+        services.add(adminService("admin-api", MANAGER_URL, ADMIN_TIMEOUT, List.of(api, docs), admin.getAllow()));
+        if (admin.getWebUrl().isEmpty()) {
+            return;
+        }
+        // 前端的页面在根路径下:英文不带前缀,中文在 /zh-CN/,静态资源在 /assets/。
+        // Kong 优先匹配较长的路径,/api/、API 文档和证书验证不会转给前端。打开页面的请求不带密钥,可以跳转
+        Map<String, Object> page = adminRoute("admin-page", domain, List.of("/"), 308);
+        Map<String, Object> web = adminService("admin-web", admin.getWebUrl().get(), TIMEOUT, List.of(page), admin.getAllow());
+        web.put("retries", 1); // 只有一个地址。默认重试 5 次,前端停止时要等很久才返回错误
+        services.add(web);
+    }
+
+    private Map<String, Object> adminService(String name, String url, int timeout, List<Object> routes,
+                                             List<String> allow) {
         Map<String, Object> service = new LinkedHashMap<>();
-        service.put("name", "admin-api");
-        service.put("url", MANAGER_URL);
+        service.put("name", name);
+        service.put("url", url);
         service.put("connect_timeout", CONNECT_TIMEOUT);
-        service.put("read_timeout", ADMIN_TIMEOUT);
-        service.put("write_timeout", ADMIN_TIMEOUT);
-        // ~ 开头的是正则,只匹配首页。打开页面的请求不带密钥,可以跳转
-        service.put("routes", List.of(
-                adminRoute("admin-api", domain, List.of("/api/"), 426),
-                adminRoute("admin-page", domain, List.of("~/$", "/ui/"), 308)));
+        service.put("read_timeout", timeout);
+        service.put("write_timeout", timeout);
+        service.put("routes", routes);
         if (!allow.isEmpty()) {
-            service.put("plugins", List.of(plugin("ip-restriction", Map.of("allow", allow))));
+            // 每次复制一份,原因见 ipRestriction
+            service.put("plugins", List.of(plugin("ip-restriction", Map.of("allow", new ArrayList<>(allow)))));
         }
         return service;
     }

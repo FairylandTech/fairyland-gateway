@@ -1,8 +1,11 @@
 package com.fairylandfuture.gateway.domain.repository;
 
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateFilter;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateStatus;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.CertificateSummary;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.IssuedCertificate;
 import com.fairylandfuture.gateway.domain.model.certificate.valueobject.RenewalCandidate;
+import com.fairylandfuture.gateway.domain.model.certificate.valueobject.SiteCertificateStatus;
 import com.fairylandfuture.gateway.domain.model.site.valueobject.DomainName;
 
 import java.time.Instant;
@@ -25,6 +28,16 @@ public interface CertificateRepository {
      * 站点每个域名的证书状态。站点不存在时为空列表。
      */
     List<CertificateStatus> findStatuses(long siteId);
+
+    /**
+     * 跨站点查询站点域名的证书状态,按域名记录的编号倒序。不包含管理域名的证书。
+     */
+    List<SiteCertificateStatus> findStatuses(CertificateFilter filter);
+
+    /**
+     * 按状态统计站点域名的证书。ownerId 为 null 时统计全部站点,否则只统计该用户的站点。不包含管理域名的证书。
+     */
+    CertificateSummary summarize(Long ownerId);
 
     /**
      * 为新绑定的域名建立记录,随后会被 {@link #findDue} 选中。adminDomain 可以为 null。

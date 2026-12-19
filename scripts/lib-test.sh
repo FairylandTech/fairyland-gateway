@@ -1,4 +1,4 @@
-# smoke.sh、cert-test.sh 和 migrate-test.sh 共用。引入时的当前目录要有 .env。
+# smoke.sh、cert-test.sh 和 migrate-test.sh 共用。引入时的当前目录是部署目录,要有 .env。
 set -a; . ./.env; set +a
 API="http://127.0.0.1:${MANAGER_PORT:-8088}/api/v1"
 FAILED=0

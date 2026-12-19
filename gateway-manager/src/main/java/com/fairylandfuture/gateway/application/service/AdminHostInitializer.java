@@ -29,8 +29,10 @@ public class AdminHostInitializer implements ApplicationRunner {
                 throw new IllegalStateException(
                         "GATEWAY_ADMIN_DOMAIN 已被站点“" + site + "”使用,请换一个域名,或先从该站点移除:" + name);
             });
-            log.info("管理域名:{},允许访问的 IP:{}", name,
-                    adminDomain.getAllow().isEmpty() ? "不限制" : adminDomain.getAllow());
+            log.info("管理域名:{},允许访问的 IP:{},{}", name,
+                    adminDomain.getAllow().isEmpty() ? "不限制" : adminDomain.getAllow(),
+                    adminDomain.getWebUrl().map(url -> "页面由 " + url + " 提供")
+                            .orElse("没有设置管理前端(GATEWAY_WEB_URL),只开放 API 和 API 文档"));
         });
         certificates.removeFormerAdminDomains(adminDomain.getName().map(DomainName::getValue).orElse(null));
     }

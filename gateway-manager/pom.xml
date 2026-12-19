@@ -6,12 +6,12 @@
 
     <parent>
         <groupId>com.fairylandfuture</groupId>
-        <artifactId>fairyland-gateway</artifactId>
+        <artifactId>fairylandfuture-gateway</artifactId>
         <version>${revision}</version>
     </parent>
 
-    <artifactId>fairyland-gateway-manager</artifactId>
-    <name>Fairyland Gateway Manager</name>
+    <artifactId>fairylandfuture-gateway-manager</artifactId>
+    <name>FairylandFuture Gateway Manager</name>
 
     <properties>
         <!-- 其他依赖的版本由 Spring Boot 管理 -->
@@ -44,7 +44,7 @@
     <dependencies>
         <dependency>
             <groupId>com.fairylandfuture</groupId>
-            <artifactId>fairyland-gateway-common</artifactId>
+            <artifactId>fairylandfuture-gateway-common</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
