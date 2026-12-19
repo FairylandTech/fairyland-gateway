@@ -24,7 +24,7 @@ gateway 仓库默认在同级目录 `../fairylandfuture-gateway`(远程是 `Fair
 | `../fairylandfuture-gateway/README.md` | 产品功能、架构、安全约定 |
 | `../fairylandfuture-gateway/docs/api.md` | 全部接口、返回格式、错误码、权限、各种上限。**接口以它为准** |
 | `../fairylandfuture-gateway/docs/operations.md` | “管理域名”“单独部署的管理前端”两节:前端怎么被接入和访问 |
-| `../fairylandfuture-gateway/docker-compose.yml` | `admin-web` 服务:端口、网络、镜像名、环境变量 |
+| `../fairylandfuture-gateway/deploy/dev/docker-compose.yml` | `admin-web` 服务:端口、网络、镜像名、环境变量 |
 | `../fairylandfuture-gateway/.github/workflows/manager-image.yml` | 镜像发布的触发条件和标签规则,前端与它保持一致 |
 | `../fairylandfuture-gateway/gateway-manager/Dockerfile` | Dockerfile 的写法和注释风格 |
 | `../fairylandfuture-gateway/docs/plugin-design.md` | 插件功能的设计。只用来理解预留页面,不要实现 |
@@ -616,7 +616,7 @@ API Key 和访问密钥共用一个对话框:完整的密钥、复制按钮、�
 
 ## 15. 镜像
 
-gateway 的 `docker-compose.yml` 已经定义了 `admin-web` 服务,镜像必须满足它的约定:**容器内监听 8080,只用 HTTP**。
+gateway 的 `deploy/dev/docker-compose.yml` 和 `deploy/prod/docker-compose.yml` 已经定义了 `admin-web` 服务,镜像必须满足它的约定:**容器内监听 8080,只用 HTTP**。
 
 ### Dockerfile
 

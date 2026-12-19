@@ -1,9 +1,13 @@
 #!/usr/bin/env bash
 # 在服务器上检查“调用 API → Kong 生效”的完整流程。会临时添加并删除 smoke-test.example 站点。
+# 用法:./scripts/smoke.sh [部署目录]
+#   部署目录  有 .env 和 docker-compose.yml 的目录,默认是 deploy/dev。用 start.sh 部署时,填写 start.sh 所在的目录
 set -uo pipefail
-cd "$(dirname "$0")/.." # 项目根目录
-[[ -f .env ]] || { echo "请先运行 ./deploy/install.sh" >&2; exit 1; }
-. ./scripts/lib-test.sh
+ROOT=$(cd "$(dirname "$0")/.." && pwd) # 项目根目录
+DIR=${1:-$ROOT/deploy/dev}
+cd "$DIR" 2>/dev/null || { echo "找不到目录 $DIR" >&2; exit 1; }
+[[ -f .env ]] || { echo "$DIR 里没有 .env,请先运行 ./deploy/dev/install.sh" >&2; exit 1; }
+. "$ROOT/scripts/lib-test.sh"
 
 DOMAIN=smoke-test.example
 BACKEND=gateway-smoke-backend

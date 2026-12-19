@@ -112,7 +112,7 @@ POST /api/v1/sites
 - `/assets/` 下的文件缓存一年,文件名应带哈希(Vite 默认如此);其他文件每次都向服务器确认。
 - `.env`、`.git` 等以点开头的文件不对外提供。
 - 默认保留最近 5 个版本,自动清理更早的,正在使用的版本始终保留。大小和文件数的限制见[上限和默认值](#上限和默认值)。
-- 文件保存在 `data/sites`,由 `deploy/backup.sh` 和数据库一起备份。
+- 文件保存在数据目录的 `sites` 里,由 `deploy/dev/backup.sh` 和数据库一起备份。
 
 ## 增加和移除域名
 
@@ -381,7 +381,7 @@ POST /api/v1/users/2/api-keys
 - `expiresAt` 不传时不过期。临时密钥不能创建比自己有效期更长的密钥。
 - 停用用户:`PUT /api/v1/users/2`,内容为 `{ "role": "USER", "enabled": false }`。他的全部密钥立即失效,站点继续运行。
 - 转交站点:管理员修改站点时加上 `"owner": "用户名"`。名下没有站点的用户才能删除。
-- 内置管理员 `admin` 不能停用或降级。更换它的密钥时,修改 `.env` 里的 `GATEWAY_ADMIN_KEY`,再运行 `./deploy/install.sh`。
+- 内置管理员 `admin` 不能停用或降级。更换它的密钥时,修改 `.env` 里的 `GATEWAY_ADMIN_KEY`,再运行一次安装或启动脚本(`./deploy/dev/install.sh` 或 `start.sh`)。
 - 操作日志记录所有修改操作,包括被拒绝的,不记录密钥。升级前已有的站点归 `admin` 所有。
 
 ## 接口列表

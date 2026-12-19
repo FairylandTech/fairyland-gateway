@@ -78,21 +78,20 @@ Kong 运行和重启都不依赖 manager 和 Postgres。
 ```bash
 git clone https://github.com/FairylandTech/fairylandfuture-gateway.git
 cd fairylandfuture-gateway
-./deploy/install.sh
+./deploy/dev/install.sh
 ```
 
-脚本会生成 `.env`(包括随机的密码和密钥),下载 manager 镜像并启动全部容器。镜像版本在 `.env` 的 `MANAGER_VERSION`
-里指定,默认是 `latest`。镜像不公开时,先运行 `docker login ghcr.io`。
+脚本会在 `deploy/dev` 里生成 `.env`(包括随机的密码和密钥),用当前代码构建 manager 镜像并启动全部容器。第一次构建需要几分钟。
 
 > [!IMPORTANT]
-> 请把 `.env` 另外保存。丢失其中的 `GATEWAY_MASTER_KEY` 后,数据库里的证书私钥无法解密。
+> 请把 `deploy/dev/.env` 另外保存。丢失其中的 `GATEWAY_MASTER_KEY` 后,数据库里的证书私钥无法解密。
 
 启动一个示例后端,再用 API 给它绑定域名:
 
 ```bash
 docker run -d --name demo --network fairylandfuture-gateway-net nginx:stable
 
-KEY=$(sed -n 's/^GATEWAY_ADMIN_KEY=//p' .env)
+KEY=$(sed -n 's/^GATEWAY_ADMIN_KEY=//p' deploy/dev/.env)
 API=http://127.0.0.1:8088/api/v1
 
 curl -X POST $API/upstreams -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' \
@@ -108,24 +107,26 @@ curl -H 'Host: demo.example.com' http://127.0.0.1/
 最后一条命令返回 nginx 的欢迎页,说明转发成功。换成自己的域名并解析到服务器后,按[证书](docs/operations.md#证书)一节启用自动
 HTTPS。
 
-### 不用源码部署
+### 部署方式
 
-服务器上不想放源码时,只把 `deploy/prod` 目录复制过去,再指定数据目录(绝对路径)和版本:
+`deploy` 下每个目录是一种部署方式,各自有 `docker-compose.yml`、`.env` 和数据。详细说明见[部署方式](docs/operations.md#部署方式)。
 
-```bash
-./start.sh /srv/gateway v0.2.0
-```
+| 目录           | 用途                                   | 启动                                   |
+|----------------|----------------------------------------|----------------------------------------|
+| `deploy/local` | 本机开发,manager 在 IDE 里运行         | `./deploy/local/start.sh`              |
+| `deploy/dev`   | 测试服务器,manager 用本地代码构建,支持备份和恢复 | `./deploy/dev/install.sh`      |
+| `deploy/prod`  | 生产服务器,不需要源码,使用发布的镜像   | `./start.sh /srv/gateway v0.2.0`       |
 
-不填版本时沿用 `.env` 里的设置,默认是 `latest`。更新版本时用新的版本号再运行一次。详细说明见[生产环境](docs/operations.md#生产环境)。
+生产服务器上只把 `deploy/prod` 目录复制过去,再指定数据目录(绝对路径)和版本。不填版本时沿用 `.env` 里的设置,默认是 `latest`。镜像不公开时,先运行 `docker login ghcr.io`。
 
 ### 从旧版本升级
 
-先备份,再按[更新](docs/operations.md#更新)一节操作。从 0.1.1 升级时会迁移数据库,网站会短暂中断;从 0.1.0 升级需要先手动执行一次升级脚本。
+先备份,再按[更新](docs/operations.md#更新)一节操作。0.2.3 把源码目录里的 `.env`、`data` 和 `backups` 移到了 `deploy/dev`,`install.sh` 会自动移动,网站会短暂中断。从 0.1.1 升级时会迁移数据库;从 0.1.0 升级需要先手动执行一次升级脚本。
 
 ## 文档
 
 - [API 使用说明](docs/api.md):站点、静态文件发布、访问控制、用户和权限、接口列表。运行后可以打开 Swagger 文档 `/ui/docs`
-- [部署和运维](docs/operations.md):安装、生产环境、检查、日志、更新、证书、管理域名、管理前端、备份和迁移
+- [部署和运维](docs/operations.md):本机开发、测试服务器、生产环境、检查、日志、更新、证书、管理域名、管理前端、备份和迁移
 - [Kong 插件注册与配置继承设计](docs/plugin-design.md):设计提案,尚未实现
 - [TODO](TODO.md):已知缺陷和修复思路
 
@@ -194,7 +195,7 @@ manager 使用 Java 25、Spring Boot 4.2、MyBatis-Plus、acme4j 和 springdoc�
 mvn test
 ```
 
-在本机运行 `GatewayApplication` 时,设置都写在项目根目录的 `.env` 里,不使用 Spring 的 profile。工作目录必须是项目根目录:
+在本机运行 `GatewayApplication` 时,先用 `./deploy/local/start.sh` 启动 Kong、静态文件服务和 Postgres。manager 的设置都写在项目根目录的 `.env` 里,不使用 Spring 的 profile。工作目录必须是项目根目录。没有 `.env` 时 `start.sh` 会生成:
 
 ```text
 # 两个密钥用 openssl rand -hex 32 生成
@@ -202,19 +203,15 @@ GATEWAY_ADMIN_KEY=
 GATEWAY_MASTER_KEY=
 DB_URL=jdbc:postgresql://localhost:5432/gateway
 DB_USER=gateway
-DB_PASSWORD=
+DB_PASSWORD=gateway
 KONG_ADMIN_URL=http://localhost:8001
-KONG_CONFIG_FILE=data/kong/kong.yml
-SITES_DIR=data/sites
+KONG_CONFIG_FILE=deploy/local/data/kong/kong.yml
+SITES_DIR=deploy/local/data/sites
 ```
 
-先运行 `mkdir -p data/kong`。值后面不能写注释。`SQL_INIT_MODE=never` 可以关闭启动时的自动建表。
+值后面不能写注释。`SQL_INIT_MODE=never` 可以关闭启动时的自动建表。
 
-用本地代码构建镜像并替换正在运行的 manager(先用 `./deploy/install.sh` 安装过;再次运行它会换回发布的镜像):
-
-```bash
-docker compose up -d --build manager
-```
+在完整的环境里试用本地代码时,用 `./deploy/dev/install.sh`,它每次都会重新构建 manager。
 
 以上命令都在项目根目录执行。项目包含两个 Maven 模块:
 
@@ -285,12 +282,12 @@ config        配置项和 Spring 配置,并创建领域层需要配置的对象
 
 | 位置                                                     | 内容                                                |
 |----------------------------------------------------------|-----------------------------------------------------|
-| `deploy/`                                                | 安装、备份和恢复的脚本                              |
+| `deploy/local/`                                          | 本机开发:Kong、静态文件服务和 Postgres             |
+| `deploy/dev/`                                            | 测试服务器:容器和网络,安装、备份和恢复的脚本      |
 | `deploy/prod/`                                           | 没有源码的服务器用的启动脚本和配置                  |
 | `scripts/`                                               | 检查部署结果的脚本                                  |
 | `.github/workflows/manager-image.yml`                    | 构建和发布 manager 镜像                             |
-| `docker-compose.yml`                                     | 容器和网络                                          |
-| `deploy/nginx/default.conf`                              | 静态文件服务的 nginx 配置                           |
+| `deploy/*/nginx/default.conf`                            | 静态文件服务的 nginx 配置,三份内容相同             |
 | `application/service/ConfigPublisher.java`               | 所有修改的入口:加锁、保存、下发、提交               |
 | `application/service/CertificateIssuer.java`             | 后台签发、续期和重试                                |
 | `infrastructure/port/kong/KongConfigRenderer.java`       | 由业务数据生成 `kong.yml`                           |

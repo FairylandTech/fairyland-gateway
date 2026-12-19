@@ -158,7 +158,7 @@ class KongConfigRenderer {
     }
 
     /**
-     * 把 /docs 跳转到 /docs/。由 deploy/nginx/default.conf 生成跳转的响应。
+     * 把 /docs 跳转到 /docs/。由 deploy 下各目录的 nginx/default.conf 生成跳转的响应。
      */
     private Map<String, Object> slashRedirect(String name, SiteDomain site, SiteRule rule, Set<String> secured) {
         Map<String, Object> map = new LinkedHashMap<>();
@@ -184,7 +184,7 @@ class KongConfigRenderer {
                 map.put("host", upstreamName(rule.getUpstreamId()));
                 map.put("protocol", "http");
             }
-            // Kong 把访客的路径接在这个地址后面,deploy/nginx/default.conf 按其中的站点编号找文件
+            // Kong 把访客的路径接在这个地址后面,deploy 下各目录的 nginx/default.conf 按其中的站点编号找文件
             case STATIC -> map.put("url",
                     "http://static:8080/" + (rule.isSpaFallback() ? "spa" : "plain") + "/" + site.getId() + "/");
         }

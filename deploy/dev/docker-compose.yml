@@ -1,3 +1,5 @@
+# 测试服务器:在源码目录里用 ./deploy/dev/install.sh 启动,manager 用本地代码构建。.env、data 和 backups 都在本目录。
+# 服务的设置与 deploy/prod/docker-compose.yml 相同,修改时两边一起改
 name: gateway
 
 services:
@@ -44,7 +46,7 @@ services:
     container_name: "${CONTAINER_PREFIX:-fairylandfuture-gateway}-nginx"
     restart: unless-stopped
     volumes:
-      - ./deploy/nginx:/etc/nginx/conf.d:ro
+      - ./nginx:/etc/nginx/conf.d:ro
       - ./data/sites:/gateway/sites:ro
     networks: [ control-net ]
     logging: *logging
@@ -56,9 +58,10 @@ services:
     environment:
       POSTGRES_DB: gateway
       POSTGRES_USER: gateway
-      POSTGRES_PASSWORD: "${DB_PASSWORD:?请先运行 deploy/install.sh}"
+      POSTGRES_PASSWORD: "${DB_PASSWORD:?请先运行 deploy/dev/install.sh}"
     volumes:
-      - postgres-data:/var/lib/postgresql/data
+      # 目录由 install.sh 和 restore.sh 创建
+      - ./data/postgres:/var/lib/postgresql/data
     healthcheck:
       test: [ "CMD", "pg_isready", "-U", "gateway", "-d", "gateway" ]
       interval: 5s
@@ -68,23 +71,23 @@ services:
     logging: *logging
 
   manager:
+    # 用本地代码构建,不下载发布的镜像。install.sh 每次都会重新构建
     build:
-      context: .
+      context: ../..
       dockerfile: gateway-manager/Dockerfile
-    # 默认用发布的镜像,版本在 .env 的 MANAGER_VERSION 里指定。docker compose build manager 可以改用本地代码构建
-    image: "ghcr.io/fairylandtech/fairylandfuture/fairylandfuture-gateway-manager:${MANAGER_VERSION:-latest}"
+    image: fairylandfuture-gateway-manager:dev
     container_name: "${CONTAINER_PREFIX:-fairylandfuture-gateway}-manager"
     restart: unless-stopped
     # 与 Kong 使用相同的用户,kong.yml 才能设为只有该用户可读
-    user: "${KONG_UID:?请先运行 deploy/install.sh}:${KONG_GID:?请先运行 deploy/install.sh}"
+    user: "${KONG_UID:?请先运行 deploy/dev/install.sh}:${KONG_GID:?请先运行 deploy/dev/install.sh}"
     ports:
       - "127.0.0.1:${MANAGER_PORT:-8088}:8080"
     environment:
       DB_URL: jdbc:postgresql://postgres:5432/gateway
       DB_USER: gateway
-      DB_PASSWORD: "${DB_PASSWORD:?请先运行 deploy/install.sh}"
-      GATEWAY_ADMIN_KEY: "${GATEWAY_ADMIN_KEY:?请先运行 deploy/install.sh}"
-      GATEWAY_MASTER_KEY: "${GATEWAY_MASTER_KEY:?请先运行 deploy/install.sh}"
+      DB_PASSWORD: "${DB_PASSWORD:?请先运行 deploy/dev/install.sh}"
+      GATEWAY_ADMIN_KEY: "${GATEWAY_ADMIN_KEY:?请先运行 deploy/dev/install.sh}"
+      GATEWAY_MASTER_KEY: "${GATEWAY_MASTER_KEY:?请先运行 deploy/dev/install.sh}"
       GATEWAY_ADMIN_DOMAIN: "${GATEWAY_ADMIN_DOMAIN:-}"
       GATEWAY_ADMIN_ALLOW: "${GATEWAY_ADMIN_ALLOW:-}"
       GATEWAY_WEB_URL: "${GATEWAY_WEB_URL:-}"
@@ -133,15 +136,6 @@ services:
         # 固定 IP,不在自动分配的范围里。否则它可能得到 manager 用过的 IP,Kong 更新解析之前会把带密钥的 API 请求发给它
         ipv4_address: "${WEB_IP:-172.30.0.11}"
     logging: *logging
-
-volumes:
-  postgres-data:
-    driver: local
-    driver_opts:
-      type: none
-      # 目录必须已经存在,由 deploy/install.sh 和 deploy/restore.sh 创建
-      device: ./data/postgres
-      o: bind
 
 networks:
   # 客户的后端容器加入这个网络后,可以用容器名登记为后端

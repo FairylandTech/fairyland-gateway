@@ -12,7 +12,7 @@ ROOT=$PWD
 
 finish() {
   if [[ $KEEP == --keep ]]; then
-    echo "环境保留在 $WORK,再次运行 ./scripts/cert-test.sh 时会自动清理"
+    echo "环境保留在 $WORK/deploy/dev,再次运行 ./scripts/cert-test.sh 时会自动清理"
   else
     cd "$ROOT" && sandbox_remove "$WORK"
   fi
@@ -22,9 +22,9 @@ sandbox_remove "$WORK"
 trap finish EXIT
 sandbox_create "$WORK"
 sandbox_env "$WORK"
-cd "$WORK" || exit 1
+cd "$WORK/deploy/dev" || exit 1
 echo "启动测试环境……"
-if ! ./deploy/install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
+if ! ./install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
 . "$ROOT/scripts/lib-test.sh"
 start_backend || exit 1
 
@@ -90,7 +90,7 @@ code() { web "$1" "$ADMIN$2" -o /dev/null -w '%{http_code} %{redirect_url}'; }
 printf 'COMPOSE_PROFILES=web\nGATEWAY_WEB_URL=http://admin-web:8080\n' >> .env
 rm -f stop
 ( while [[ ! -f stop ]]; do admin_api https /api/v1/me; sleep 0.2; done > api.log 2>&1 ) & requests=$!
-if ! ./deploy/install.sh > install.log 2>&1; then touch stop; tail -60 install.log; exit 1; fi
+if ! ./install.sh > install.log 2>&1; then touch stop; tail -60 install.log; exit 1; fi
 sleep 15; touch stop; wait "$requests" # Kong 最多 10 秒更新解析
 check "启用期间 API 请求没有发到前端" "to-web=$(grep -c admin-web api.log);" "to-web=0;"
 check "首页转给前端" "$(wait_for 30 "admin-web $ADMIN/" web https "$ADMIN/")" "admin-web $ADMIN/"
@@ -126,7 +126,7 @@ check "白名单限制其他路径的页面" "$(code https /zh-CN/sites)" "403 "
 check "白名单限制 API" "$(admin_api https /api/v1/me)" HTTP=403
 check "白名单限制 API 文档" "$(code https /ui/docs)" "403 "
 sed -e 's/^COMPOSE_PROFILES=.*/COMPOSE_PROFILES=/' -e 's/^GATEWAY_WEB_URL=.*/GATEWAY_WEB_URL=/' .env > .env.new && mv .env.new .env
-if ! ./deploy/install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
+if ! ./install.sh > install.log 2>&1; then tail -60 install.log; exit 1; fi
 check "回退后不再转发首页" "$(wait_for 30 'no Route matched' web https "$ADMIN/")" "no Route matched"
 check "回退后不再转发其他页面" "$(web https "$ADMIN/zh-CN/sites")" "no Route matched"
 docker compose rm --stop --force admin-web >/dev/null 2>&1

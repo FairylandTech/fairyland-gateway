@@ -321,7 +321,7 @@ flowchart TD
 以 `(层级,目标编号,插件名)` 建立内存索引,每条规则只解析一次,不随域名数重复计算。提交完全相同的本层记录时复用 `ConfigPublisher.change` 的变更判断跳过下发。
 即使当前生效值相同,从继承改为显式覆盖仍是需要保存的变更。
 
-[默认部署](../docker-compose.yml)和[生产部署](../deploy/prod/docker-compose.yml)都把 Kong Admin 的 `client_max_body_size` 设为 `64m`。
+[测试服务器部署](../deploy/dev/docker-compose.yml)和[生产部署](../deploy/prod/docker-compose.yml)都把 Kong Admin 的 `client_max_body_size` 设为 `64m`。
 `KongClient` 向 `POST /config` 提交的是包含 YAML 的 JSON 对象。以最终序列化的 UTF-8 请求体为准,计入 JSON 包装和转义,上限为 64 MiB(67,108,864 字节)。检查和发送使用同一份字节数据。
 超限时在发请求前返回 `422 VALIDATION_FAILED`,回滚本次变更,不写 `kong.yml`。预览和升级检查复用同一大小校验,无需向 Kong 发请求。
 

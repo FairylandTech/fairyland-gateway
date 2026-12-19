@@ -1,5 +1,5 @@
 # 生产环境:服务器上不需要源码,用 ./start.sh 启动。数据都在 .env 的 DATA_DIR 下。
-# 服务的设置与项目根目录的 docker-compose.yml 相同,修改时两边一起改
+# 服务的设置与 deploy/dev/docker-compose.yml 相同,修改时两边一起改
 name: gateway
 
 services:

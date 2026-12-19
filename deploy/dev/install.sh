@@ -1,10 +1,31 @@
 #!/usr/bin/env bash
-# 安装或更新网关。可以重复执行,不会覆盖已有的 .env 和数据。
+# 在测试服务器的源码目录里安装或更新网关,manager 用本地代码构建。可以重复执行,不会覆盖已有的 .env 和数据。
+# .env、data 和 backups 都在 deploy/dev 里。
 set -euo pipefail
-cd "$(dirname "$0")/.." # 项目根目录
+cd "$(dirname "$0")" # deploy/dev
 
-. ./deploy/lib.sh
+. ./lib.sh
 require openssl
+
+# 0.2.3 以前,.env、data 和 backups 在项目根目录。停止旧容器后移到这里,网站会短暂中断。
+# 只认 install.sh 生成的 .env(有 KONG_UID),避免误移本机运行 manager 用的 .env。
+# 0.1.1 及更早版本的数据库在 Docker 卷里,项目根目录可能没有 data,下面的旧版本升级会处理
+if [[ ! -e .env && -f ../../.env ]] && grep -q '^KONG_UID=.' ../../.env; then
+  for d in data backups; do
+    [[ ! -e $d || ! -e ../../$d ]] || die "deploy/dev/$d 已经存在,请先把它移到别处,再运行本脚本"
+  done
+  # 先构建,失败时旧的网关继续运行
+  docker compose --env-file ../../.env build manager || die "manager 构建失败,原因见上面的输出"
+  echo "把项目根目录的 .env、data 和 backups 移到 deploy/dev,需要先停止旧容器……"
+  project=$(sed -n 's/^COMPOSE_PROJECT_NAME=//p' ../../.env | tail -1)
+  containers=$(docker ps -aq --filter "label=com.docker.compose.project=${project:-gateway}")
+  if [[ -n $containers ]]; then docker rm -f $containers >/dev/null; fi
+  mv ../../.env .env
+  for d in data backups; do
+    if [[ -d ../../$d ]]; then mv "../../$d" "$d"; fi
+  done
+  echo "已移动。定时备份的命令要改为 ./deploy/dev/backup.sh,备份在 deploy/dev/backups"
+fi
 
 # set_if_empty <名称> <值>:.env 里没有或为空时才写入
 set_if_empty() {
@@ -38,9 +59,8 @@ docker run --rm --user 0 --entrypoint sh -v "$PWD/data/kong:/data" -v "$PWD/data
   chown -R kong /data && chgrp -R "$(id -g kong)" /data && chmod 700 /data && chmod 600 /data/kong.yml
   chown kong /sites && chgrp "$(id -g kong)" /sites && chmod 755 /sites'
 
-# 先下载,失败时正在运行的网关不受影响
-docker compose pull manager ||
-  die "无法下载 manager 镜像。请检查网络和 .env 里的 MANAGER_VERSION;镜像不公开时,先运行 docker login ghcr.io"
+# 先构建,失败时正在运行的网关不受影响
+docker compose build manager || die "manager 构建失败,原因见上面的输出"
 if web_enabled; then
   subnet=$(env_value CONTROL_SUBNET)
   [[ -n $(env_value WEB_IP) || ${subnet:-172.30.0.0/24} == 172.30.0.0/24 ]] ||
@@ -70,9 +90,9 @@ if ! docker compose up -d --wait --wait-timeout 300; then
   docker compose logs --tail 40
   die "启动失败,原因见上面的日志"
 fi
-docker compose exec -T static nginx -t </dev/null || die "deploy/nginx/default.conf 有错误"
+docker compose exec -T static nginx -t </dev/null || die "deploy/dev/nginx/default.conf 有错误"
 docker compose exec -T static nginx -s reload </dev/null
 docker compose ps
 echo
-echo "安装完成。管理员 API Key 在 .env 的 GATEWAY_ADMIN_KEY,运行 ./scripts/smoke.sh 可以检查完整流程。"
+echo "安装完成。管理员 API Key 在 deploy/dev/.env 的 GATEWAY_ADMIN_KEY,运行 ./scripts/smoke.sh 可以检查完整流程。"
 grep -q '^ACME_TERMS_AGREED=true' .env || echo "证书签发还没有启用,启用方法见 docs/operations.md 的“证书”一节。"

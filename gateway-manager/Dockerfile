@@ -11,5 +11,5 @@ RUN --mount=type=cache,target=/root/.m2 mvn -B -q -DskipTests package
 FROM eclipse-temurin:25-jre
 WORKDIR /app
 COPY --from=build /src/gateway-manager/target/manager.jar manager.jar
-# 运行用户由 docker-compose.yml 指定,与 Kong 容器相同
+# 运行用户由 deploy/dev 和 deploy/prod 的 docker-compose.yml 指定,与 Kong 容器相同
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=60", "-jar", "manager.jar"]
