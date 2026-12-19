@@ -66,6 +66,28 @@ class AccessTest extends IntegrationTest {
     }
 
     /**
+     * 普通用户的列表只读取自己的站点,内容要与逐个查看的完全相同。
+     */
+    @Test
+    void usersListTheSameContentAsDetails() {
+        callAs(bob, HttpMethod.POST, "/api/v1/sites", site("bob.example.com", "/", "web"));
+        assertThat(callAs(alice, HttpMethod.POST, "/api/v1/sites", """
+                {"name":"完整","domains":["a2.example.com","a1.example.com"],"externalRef":"order-1",
+                 "ipAllow":["203.0.113.0/24"],"ipDeny":["203.0.113.9"],
+                 "rules":[{"path":"/","type":"STATIC","spaFallback":true},
+                          {"path":"/api/","type":"PROXY","upstream":"web","requireKey":true,"readTimeout":90,
+                           "rateLimit":{"second":10,"minute":100}}]}""")).hasStatus(201);
+        callAs(alice, HttpMethod.POST, "/api/v1/sites", site("a3.example.com", "/", "web"));
+
+        List<Object> list = JsonPath.read(text(get(alice, "/sites")), "$.data");
+        assertThat(list).containsExactly(JsonPath.read(text(get(alice, "/sites/2")), "$.data"),
+                JsonPath.read(text(get(alice, "/sites/3")), "$.data"));
+        assertThat(JsonPath.<List<Object>>read(text(get(alice, "/sites?externalRef=order-1")), "$.data[*].id"))
+                .containsExactly(2);
+        assertThat(JsonPath.<List<Object>>read(text(get(bob, "/sites?externalRef=order-1")), "$.data")).isEmpty();
+    }
+
+    /**
      * 总览和跨站点的证书列表不带站点编号,由应用层按所有者过滤。
      */
     @Test
@@ -90,6 +112,34 @@ class AccessTest extends IntegrationTest {
     }
 
     /**
+     * 普通用户搜不到别人的站点和域名,也没有用户这一类。后端所有人都能查看。
+     */
+    @Test
+    void usersOnlySearchTheirOwnSites() {
+        callAs(alice, HttpMethod.POST, "/api/v1/sites", site("alice.example.com", "/", "web"));
+        callAs(bob, HttpMethod.POST, "/api/v1/sites", site("bob.example.com", "/", "web"));
+        createSite("admin.example.com", "/", "web");
+
+        for (String q : List.of("example", "bob", "admin", "alice", "web")) {
+            assertThat(get(alice, "/search?q=" + q)).as(q).hasStatusOk().bodyText()
+                    .doesNotContain("bob", "admin.example.com", "\"owner\":\"admin\"");
+        }
+        assertThat(get(alice, "/search?q=example")).bodyJson().isLenientlyEqualTo("""
+                {"data":{"sites":{"hasMore":false,"items":[{"owner":"alice","matchedDomain":"alice.example.com"}]},
+                "users":null}}""");
+        assertThat(get(alice, "/search?q=web")).bodyJson().isLenientlyEqualTo(
+                "{\"data\":{\"upstreams\":{\"items\":[{\"name\":\"web\",\"targets\":[\"web:80\"]}]},\"users\":null}}");
+        assertThat(get(alice, "/search?q=bob")).bodyJson().isLenientlyEqualTo(
+                "{\"data\":{\"sites\":{\"items\":[]},\"upstreams\":{\"items\":[]},\"users\":null}}");
+
+        assertThat(get(KEY, "/search?q=bob")).bodyJson().isLenientlyEqualTo("""
+                {"data":{"sites":{"items":[{"owner":"bob","matchedDomain":"bob.example.com"}]},
+                "users":{"items":[{"name":"bob"}]}}}""");
+        assertThat(get(KEY, "/search?q=example")).bodyText()
+                .contains("alice.example.com", "bob.example.com", "admin.example.com");
+    }
+
+    /**
      * 枚举全部接口,以 bob 的身份访问 alice 的站点。
      * 新增接口时这里会失败,提醒确认普通用户能否访问。
      */
@@ -111,6 +161,7 @@ class AccessTest extends IntegrationTest {
                 Map.entry("/me GET", 200),
                 Map.entry("/overview GET", 200),
                 Map.entry("/certificates GET", 200),
+                Map.entry("/search GET", 400), // 没有带 q,说明已经通过了权限检查
                 Map.entry("/sites GET", 200),
                 Map.entry("/sites POST", 422),
                 Map.entry("/sites/{siteId} GET", 404),

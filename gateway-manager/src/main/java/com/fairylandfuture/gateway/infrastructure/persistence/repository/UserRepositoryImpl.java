@@ -2,6 +2,7 @@ package com.fairylandfuture.gateway.infrastructure.persistence.repository;
 
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
 import com.fairylandfuture.gateway.common.exception.DomainException;
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.user.UserDomain;
 import com.fairylandfuture.gateway.domain.repository.UserRepository;
 import com.fairylandfuture.gateway.infrastructure.persistence.dataobject.user.UserDO;
@@ -39,6 +40,13 @@ class UserRepositoryImpl implements UserRepository {
     @Override
     public Optional<UserDomain> findById(long id) {
         return Optional.ofNullable(users.selectById(id)).map(UserRepositoryImpl::toDomain);
+    }
+
+    @Override
+    public List<UserDomain> search(SearchKeyword keyword, int limit) {
+        String value = keyword.getValue();
+        return users.search(value, LikePatterns.prefix(value), LikePatterns.contains(value), limit).stream()
+                .map(UserRepositoryImpl::toDomain).toList();
     }
 
     @Override

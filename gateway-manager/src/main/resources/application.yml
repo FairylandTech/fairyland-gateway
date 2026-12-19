@@ -54,6 +54,10 @@ logging:
 server:
   port: 8080
   shutdown: graceful
+  # 请求带 Accept-Encoding: gzip 时,压缩 2 KB 以上的 JSON 和 API 文档。站点列表带全部域名,压缩后小很多。
+  # 密钥在请求头里传递,不使用 cookie,别的网站不能替用户发出带密钥的请求,所以不受 BREACH 影响
+  compression:
+    enabled: true
 
 gateway:
   admin-key: ${GATEWAY_ADMIN_KEY:}

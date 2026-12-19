@@ -1,5 +1,6 @@
 package com.fairylandfuture.gateway.domain.repository;
 
+import com.fairylandfuture.gateway.domain.model.search.valueobject.SearchKeyword;
 import com.fairylandfuture.gateway.domain.model.user.UserDomain;
 
 import java.util.List;
@@ -13,6 +14,11 @@ public interface UserRepository {
     List<UserDomain> findAll();
 
     Optional<UserDomain> findById(long id);
+
+    /**
+     * 按用户名搜索,最多返回 limit 个。排序规则与站点的搜索相同。
+     */
+    List<UserDomain> search(SearchKeyword keyword, int limit);
 
     Optional<UserDomain> findByName(String name);
 

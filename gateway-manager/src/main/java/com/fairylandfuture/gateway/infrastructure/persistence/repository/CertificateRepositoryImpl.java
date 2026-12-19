@@ -58,7 +58,7 @@ class CertificateRepositoryImpl implements CertificateRepository {
     @Override
     public List<SiteCertificateStatus> findStatuses(CertificateFilter filter) {
         String state = filter.getState() == null ? null : filter.getState().name();
-        String pattern = filter.getKeyword() == null ? null : "%" + escapeLike(filter.getKeyword()) + "%";
+        String pattern = filter.getKeyword() == null ? null : LikePatterns.contains(filter.getKeyword());
         return certificates.selectSiteStatuses(filter.getOwnerId(), state, filter.isAttention(), pattern,
                         filter.getBefore(), filter.getLimit()).stream()
                 .map(row -> new SiteCertificateStatus(row.getId(), row.getSiteId(), row.getSiteName(),
@@ -66,13 +66,6 @@ class CertificateRepositoryImpl implements CertificateRepository {
                         row.getNextAttemptAt(), row.getLastError(), row.getLastAttemptAt(),
                         Boolean.TRUE.equals(row.getWaitingDns()))))
                 .toList();
-    }
-
-    /**
-     * 让 % 和 _ 按字面匹配。Postgres 的 like 默认用反斜杠转义。
-     */
-    private static String escapeLike(String keyword) {
-        return keyword.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_");
     }
 
     @Override

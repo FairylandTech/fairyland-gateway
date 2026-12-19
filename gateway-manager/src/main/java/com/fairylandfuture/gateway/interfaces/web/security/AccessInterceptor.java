@@ -32,8 +32,9 @@ class AccessInterceptor implements HandlerInterceptor, WebMvcConfigurer {
         return switch (pattern) {
             case API + "me", API + "sites", API + "api-keys", API + "api-keys/{keyId}" -> true;
             case API + "upstreams", API + "upstreams/{id}" -> method.equals("GET") || method.equals("HEAD");
-            // 这两个接口跨站点查询,由应用层按所有者过滤,普通用户只得到自己站点的
-            case API + "overview", API + "certificates" -> method.equals("GET") || method.equals("HEAD");
+            // 这几个接口跨站点查询,由应用层按所有者过滤,普通用户只得到自己站点的。搜索结果里也没有用户
+            case API + "overview", API + "certificates", API + "search" ->
+                    method.equals("GET") || method.equals("HEAD");
             default -> pattern.equals(SITE) || pattern.startsWith(SITE + "/");
         };
     }
